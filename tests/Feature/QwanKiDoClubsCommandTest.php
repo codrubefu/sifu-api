@@ -138,6 +138,61 @@ class QwanKiDoClubsCommandTest extends TestCase
         $this->assertFalse(Group::withoutGlobalScopes()->where('name', 'like', 'alpha-%')->exists());
     }
 
+    public function test_add_event_adds_a_one_time_seminar_to_every_club_once(): void
+    {
+        Artisan::call('qwankido:create-clubs', ['file' => $this->file]);
+
+        $arguments = [
+            'file' => $this->file, '--title' => 'Stagiu național', '--category' => 'Stagii',
+            '--date' => now()->addDays(10)->toDateString(), '--start' => '09:00', '--end' => '17:00',
+            '--max-participants' => '80',
+        ];
+        $this->assertSame(0, Artisan::call('qwankido:add-event', $arguments));
+
+        foreach (['alpha', 'beta'] as $slug) {
+            $organization = Organization::query()->where('slug', $slug)->firstOrFail();
+            $event = Event::withoutGlobalScopes()->with('category')->where('organization_id', $organization->id)->where('title', 'Stagiu național')->sole();
+            $this->assertSame('Stagii', $event->category->name);
+            $this->assertSame(80, (int) $event->max_participants);
+            $this->assertSame('Filiala '.$organization->name, Location::withoutGlobalScopes()->findOrFail($event->location_id)->name);
+            $this->assertSame(1, $event->occurrences()->count());
+            $this->assertSame(1, EventCategory::withoutGlobalScopes()->where('organization_id', $organization->id)->where('name', 'Stagii')->count());
+        }
+
+        // Re-running with the same title and date does not duplicate the event.
+        $this->assertSame(0, Artisan::call('qwankido:add-event', $arguments));
+        $this->assertSame(2, Event::withoutGlobalScopes()->where('title', 'Stagiu național')->count());
+    }
+
+    public function test_add_event_creates_weekly_training_and_missing_category(): void
+    {
+        Artisan::call('qwankido:create-clubs', ['file' => $this->file]);
+
+        $this->assertSame(0, Artisan::call('qwankido:add-event', [
+            'file' => $this->file, '--title' => 'Antrenament copii', '--category' => 'Copii',
+            '--recurrence' => 'weekly', '--days' => 'Monday, wednesday',
+            '--date' => now()->toDateString(), '--until' => now()->addWeeks(4)->toDateString(),
+            '--start' => '17:00', '--end' => '18:00',
+        ]));
+
+        $event = Event::withoutGlobalScopes()->with('category')->where('title', 'Antrenament copii')->firstOrFail();
+        $this->assertSame('Copii', $event->category->name);
+        $this->assertSame(['monday', 'wednesday'], $event->recurrence_days);
+        $this->assertGreaterThanOrEqual(8, $event->occurrences()->count());
+    }
+
+    public function test_add_event_rejects_invalid_options_without_writing(): void
+    {
+        Artisan::call('qwankido:create-clubs', ['file' => $this->file]);
+        $before = Event::withoutGlobalScopes()->count();
+
+        $this->assertSame(1, Artisan::call('qwankido:add-event', [
+            'file' => $this->file, '--title' => 'X', '--recurrence' => 'weekly',
+            '--date' => now()->toDateString(), '--start' => '19:00', '--end' => '18:00',
+        ]));
+        $this->assertSame($before, Event::withoutGlobalScopes()->count());
+    }
+
     private function writeCsv(array $rows): void
     {
         $handle = fopen($this->file, 'wb');

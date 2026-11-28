@@ -338,6 +338,67 @@ class QwanKiDoClubProvisioningService
         });
     }
 
+    /**
+     * Adds one event to a provisioned club. The category is found by name (created when missing),
+     * the branch is the club's "Qwan Ki Do" location (or its first location), and the club
+     * administrator is the instructor. Returns null when the club already has an event with the
+     * same title and start date, so the command can be re-run safely.
+     *
+     * @param  array{title: string, category: string, description: ?string, recurrence_type: string, recurrence_days: ?array, start_date: string, end_date: ?string, start_time: string, end_time: string, max_participants: ?int}  $data
+     */
+    public function addEvent(Organization $organization, string $adminEmail, array $data): ?Event
+    {
+        return DB::transaction(function () use ($organization, $adminEmail, $data): ?Event {
+            $exists = Event::withoutGlobalScopes()
+                ->where('organization_id', $organization->id)
+                ->where('title', $data['title'])
+                ->whereDate('start_date', $data['start_date'])
+                ->exists();
+
+            if ($exists) {
+                return null;
+            }
+
+            $admin = User::withoutGlobalScopes()
+                ->where('organization_id', $organization->id)
+                ->where('email', $adminEmail)
+                ->firstOrFail();
+
+            $location = Location::withoutGlobalScopes()
+                ->where('organization_id', $organization->id)
+                ->orderByRaw('CASE WHEN location_group_id IN (SELECT id FROM location_groups WHERE organization_id = ? AND name = ?) THEN 0 ELSE 1 END', [$organization->id, self::LOCATION_GROUP_NAME])
+                ->orderBy('id')
+                ->first();
+
+            $category = EventCategory::withoutGlobalScopes()
+                ->where('organization_id', $organization->id)
+                ->where('name', $data['category'])
+                ->first()
+                ?? EventCategory::query()->create([
+                    'organization_id' => $organization->id,
+                    'name' => $data['category'],
+                    'is_active' => true,
+                ]);
+
+            return $this->createEvent([
+                'organization_id' => $organization->id,
+                'category_id' => $category->id,
+                'location_id' => $location?->id,
+                'instructor_id' => $admin->id,
+                'title' => $data['title'],
+                'description' => $data['description'],
+                'start_time' => $data['start_time'].':00',
+                'end_time' => $data['end_time'].':00',
+                'recurrence_type' => $data['recurrence_type'],
+                'recurrence_days' => $data['recurrence_type'] === 'weekly' ? $data['recurrence_days'] : null,
+                'start_date' => $data['start_date'],
+                'end_date' => $data['recurrence_type'] === 'once' ? $data['start_date'] : $data['end_date'],
+                'status' => 'active',
+                'max_participants' => $data['max_participants'],
+            ]);
+        });
+    }
+
     private function createEvent(array $attributes): Event
     {
         $event = Event::query()->create($attributes);
