@@ -12,16 +12,16 @@ use Throwable;
 class CreateQwanKiDoClubs extends Command
 {
     protected $signature = 'qwankido:create-clubs
-        {--file= : PHP file returning the club list (default: database/data/qwankido_clubs.php)}
+        {file : CSV export of the registration form (columns: Nume, Club, E-mail, Domeniu)}
         {--password=qwankido : Password for every club administrator}
         {--plan=pro : Organization subscription plan code}';
 
-    protected $description = 'Create one organization (admin, Qwan Ki Do location group, branch, event categories and events) per listed club.';
+    protected $description = 'Create one organization (admin, Qwan Ki Do location group, branch, event categories and events) per club row of the registration CSV.';
 
     public function handle(QwanKiDoClubProvisioningService $provisioning): int
     {
         try {
-            $clubs = $provisioning->clubs($this->option('file'));
+            $clubs = $provisioning->clubsFromCsv($this->argument('file'));
         } catch (InvalidArgumentException $exception) {
             $this->error($exception->getMessage());
 
@@ -39,17 +39,17 @@ class CreateQwanKiDoClubs extends Command
         $failed = false;
 
         foreach ($clubs as $club) {
-            $slug = $club['slug'] ?? '?';
+            $slug = $club['slug'] ?: '?';
 
             if ($provisioning->findProvisioned($club) !== null) {
-                $rows[] = [$slug, $club['organization'], $club['email'], 'skipped (already exists)'];
+                $rows[] = [$club['line'], $slug, $club['organization'], $club['email'], 'skipped (already exists)'];
 
                 continue;
             }
 
             $validator = Validator::make($club, [
                 'organization' => ['required', 'string', 'max:255', Rule::unique('organizations', 'name')],
-                'slug' => ['required', 'string', 'max:255', 'alpha_dash', Rule::unique('organizations', 'slug')],
+                'slug' => ['required', 'string', 'max:63', 'alpha_dash', Rule::unique('organizations', 'slug')],
                 'email' => ['required', 'email', 'max:255'],
                 'first_name' => ['required', 'string', 'max:255'],
                 'last_name' => ['required', 'string', 'max:255'],
@@ -57,21 +57,21 @@ class CreateQwanKiDoClubs extends Command
 
             if ($validator->fails()) {
                 $failed = true;
-                $rows[] = [$slug, $club['organization'] ?? '?', $club['email'] ?? '?', 'error: '.implode(' ', $validator->errors()->all())];
+                $rows[] = [$club['line'], $slug, $club['organization'], $club['email'], 'error: '.implode(' ', $validator->errors()->all())];
 
                 continue;
             }
 
             try {
                 $result = $provisioning->provision($club, $password, (string) $this->option('plan'));
-                $rows[] = [$slug, $club['organization'], $club['email'], "created (ID {$result['organization']->id})"];
+                $rows[] = [$club['line'], $slug, $club['organization'], $club['email'], "created (ID {$result['organization']->id})"];
             } catch (Throwable $exception) {
                 $failed = true;
-                $rows[] = [$slug, $club['organization'], $club['email'], 'error: '.$exception->getMessage()];
+                $rows[] = [$club['line'], $slug, $club['organization'], $club['email'], 'error: '.$exception->getMessage()];
             }
         }
 
-        $this->table(['Slug', 'Organization', 'Admin e-mail', 'Result'], $rows);
+        $this->table(['CSV line', 'Slug', 'Organization', 'Admin e-mail', 'Result'], $rows);
 
         return $failed ? self::FAILURE : self::SUCCESS;
     }

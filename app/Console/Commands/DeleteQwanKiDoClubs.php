@@ -9,7 +9,7 @@ use InvalidArgumentException;
 class DeleteQwanKiDoClubs extends Command
 {
     protected $signature = 'qwankido:delete-clubs
-        {--file= : PHP file returning the club list (default: database/data/qwankido_clubs.php)}
+        {file : The same registration CSV used by qwankido:create-clubs}
         {--force : Delete without confirmation}';
 
     protected $description = 'Delete the organizations created by qwankido:create-clubs, with all their data.';
@@ -17,7 +17,7 @@ class DeleteQwanKiDoClubs extends Command
     public function handle(QwanKiDoClubProvisioningService $provisioning): int
     {
         try {
-            $clubs = $provisioning->clubs($this->option('file'));
+            $clubs = $provisioning->clubsFromCsv($this->argument('file'));
         } catch (InvalidArgumentException $exception) {
             $this->error($exception->getMessage());
 
@@ -26,13 +26,14 @@ class DeleteQwanKiDoClubs extends Command
 
         // Only organizations whose slug AND administrator e-mail match the list are touched.
         $targets = collect($clubs)
+            ->filter(fn (array $club) => $club['slug'] !== '' && $club['email'] !== '')
             ->map(fn (array $club) => $provisioning->findProvisioned($club))
             ->filter()
             ->unique('id')
             ->values();
 
         if ($targets->isEmpty()) {
-            $this->info('No listed organization exists.');
+            $this->info('No organization from this CSV exists.');
 
             return self::SUCCESS;
         }

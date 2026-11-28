@@ -19,7 +19,7 @@ use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
- * Provisions (and removes) the Qwan Ki Do club organizations listed in database/data/qwankido_clubs.php.
+ * Provisions (and removes) the Qwan Ki Do club organizations listed in a registration-form CSV.
  *
  * Each club gets: an organization, an administrator with every tenant right, a "Qwan Ki Do"
  * location group with one branch (filială), the "Stagii" and "Antrenamente" event categories,
@@ -36,23 +36,104 @@ class QwanKiDoClubProvisioningService
     public function __construct(private readonly EventOccurrenceGeneratorService $occurrences) {}
 
     /**
-     * @return array<int, array{organization: string, slug: string, email: string, first_name: string, last_name: string}>
+     * Reads the club list from a CSV export of the registration form.
+     *
+     * Required columns (header names are matched case- and diacritic-insensitively, extra columns
+     * such as "Timestamp" are ignored): "Nume" (family name first, then given names), "Club",
+     * "E-mail" and "Domeniu". The delimiter (comma or semicolon) is detected from the header.
+     *
+     * @return array<int, array{line: int, organization: string, slug: string, email: string, first_name: string, last_name: string}>
      */
-    public function clubs(?string $path = null): array
+    public function clubsFromCsv(string $path): array
     {
-        $path ??= database_path('data/qwankido_clubs.php');
-
-        if (! is_file($path)) {
-            throw new InvalidArgumentException("Club list not found: {$path}");
+        if (! is_file($path) || ! is_readable($path)) {
+            throw new InvalidArgumentException("CSV file not found or not readable: {$path}");
         }
 
-        $clubs = require $path;
+        $handle = fopen($path, 'rb');
+        $headerLine = (string) fgets($handle);
+        $headerLine = preg_replace('/^\xEF\xBB\xBF/', '', $headerLine);
+        $delimiter = substr_count($headerLine, ';') > substr_count($headerLine, ',') ? ';' : ',';
+        $header = array_map(fn ($column) => $this->normalizeHeader((string) $column), str_getcsv($headerLine, $delimiter, '"', ''));
 
-        if (! is_array($clubs)) {
-            throw new InvalidArgumentException("Club list must return an array: {$path}");
+        $columns = [];
+        foreach (['nume' => ['nume'], 'club' => ['club'], 'email' => ['e-mail', 'email'], 'domeniu' => ['domeniu']] as $key => $aliases) {
+            $index = collect($aliases)->map(fn ($alias) => array_search($alias, $header, true))->first(fn ($found) => $found !== false);
+            if ($index === null) {
+                fclose($handle);
+                throw new InvalidArgumentException("CSV column missing: {$aliases[0]}");
+            }
+            $columns[$key] = $index;
         }
 
-        return array_values($clubs);
+        $clubs = [];
+        $line = 1;
+        while (($row = fgetcsv($handle, null, $delimiter, '"', '')) !== false) {
+            $line++;
+            if ($row === [null] || trim(implode('', $row)) === '') {
+                continue;
+            }
+
+            [$firstName, $lastName] = $this->splitName((string) ($row[$columns['nume']] ?? ''));
+
+            $clubs[] = [
+                'line' => $line,
+                'organization' => $this->clean((string) ($row[$columns['club']] ?? '')),
+                'slug' => $this->slugFromDomain((string) ($row[$columns['domeniu']] ?? '')),
+                'email' => mb_strtolower(preg_replace('/\s+/u', '', (string) ($row[$columns['email']] ?? ''))),
+                'first_name' => $firstName,
+                'last_name' => $lastName,
+            ];
+        }
+        fclose($handle);
+
+        return $clubs;
+    }
+
+    /**
+     * "HONG-HA.SIFU.RO", "https://kimlan.sifu.ro/" and "Kim Lan" become "hong-ha", "kimlan" and "kim-lan".
+     */
+    public function slugFromDomain(string $domain): string
+    {
+        $domain = mb_strtolower(trim($domain));
+        $domain = preg_replace('#^https?://#', '', $domain);
+        $domain = explode('/', $domain)[0];
+        $domain = preg_replace('/\.sifu\.ro$/', '', $domain);
+
+        return Str::slug($domain);
+    }
+
+    /**
+     * The form asks for "Nume" with the family name first: "Hutanu Elena Emanuella" becomes
+     * first_name "Elena Emanuella", last_name "Hutanu". A single word is used as the first name,
+     * with "-" as the last name. Names written entirely in capitals are converted to title case.
+     *
+     * @return array{0: string, 1: string}
+     */
+    public function splitName(string $name): array
+    {
+        $name = $this->clean($name);
+        if ($name !== '' && mb_strtoupper($name) === $name) {
+            $name = mb_convert_case(mb_strtolower($name), MB_CASE_TITLE);
+        }
+
+        $parts = $name === '' ? [] : explode(' ', $name);
+
+        return match (count($parts)) {
+            0 => ['', ''],
+            1 => [$parts[0], '-'],
+            default => [implode(' ', array_slice($parts, 1)), $parts[0]],
+        };
+    }
+
+    private function clean(string $value): string
+    {
+        return trim(preg_replace('/\s+/u', ' ', $value));
+    }
+
+    private function normalizeHeader(string $column): string
+    {
+        return Str::lower(Str::ascii($this->clean($column)));
     }
 
     public function url(string $slug): string

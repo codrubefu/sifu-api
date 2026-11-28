@@ -9,6 +9,7 @@ use App\Users\Models\Location;
 use App\Users\Models\LocationGroup;
 use App\Users\Models\Organization;
 use App\Users\Models\User;
+use App\Users\Services\QwanKiDoClubProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
@@ -24,11 +25,11 @@ class QwanKiDoClubsCommandTest extends TestCase
     {
         parent::setUp();
 
-        $this->file = tempnam(sys_get_temp_dir(), 'qkd').'.php';
-        file_put_contents($this->file, '<?php return '.var_export([
-            ['organization' => 'Club Alpha', 'slug' => 'alpha', 'email' => 'alpha@example.test', 'first_name' => 'Ana', 'last_name' => 'Pop'],
-            ['organization' => 'Club Beta', 'slug' => 'beta', 'email' => 'beta@example.test', 'first_name' => 'Ion', 'last_name' => 'Ionescu'],
-        ], true).';');
+        $this->file = tempnam(sys_get_temp_dir(), 'qkd').'.csv';
+        $this->writeCsv([
+            ['27/11/2026 10:00:00', 'Pop Ana', 'Club Alpha', 'alpha@example.test', 'Alpha.sifu.ro'],
+            ['27/11/2026 10:05:00', 'IONESCU ION  ', ' Club   Beta ', 'Beta @Example.test', 'beta'],
+        ]);
     }
 
     protected function tearDown(): void
@@ -37,25 +38,55 @@ class QwanKiDoClubsCommandTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_bundled_club_list_is_valid(): void
+    public function test_csv_rows_are_normalized(): void
     {
-        $clubs = require database_path('data/qwankido_clubs.php');
+        file_put_contents($this->file, "\xEF\xBB\xBFTimestamp;Nume;Club;E-mail;Domeniu\n"
+            ."27/11/2026;ȚURCANU EUGEN CRISTIAN ;Clubul Sportiv DAO Botoșani ;daobotosani@gmail.com;DAOBT.sifu.ro\n"
+            ."27/11/2026;Sorin;HAC LON TRAO;junona2121@proton.me;TAO SU SORIN-QKD\n"
+            ."\n"
+            ."27/11/2026;Boca  Vasile;MANH SU TU;bok_qkd @yahoo.com;https://Ophate.sifu.ro/\n");
 
-        $this->assertCount(19, $clubs);
-        $this->assertSame(count($clubs), collect($clubs)->pluck('slug')->unique()->count());
-        $this->assertSame(count($clubs), collect($clubs)->pluck('organization')->unique()->count());
-        foreach ($clubs as $club) {
-            $this->assertMatchesRegularExpression('/^[a-z0-9-]+$/', $club['slug']);
-            $this->assertNotFalse(filter_var($club['email'], FILTER_VALIDATE_EMAIL), $club['email']);
-        }
+        $clubs = app(QwanKiDoClubProvisioningService::class)->clubsFromCsv($this->file);
+
+        $this->assertSame([
+            ['line' => 2, 'organization' => 'Clubul Sportiv DAO Botoșani', 'slug' => 'daobt', 'email' => 'daobotosani@gmail.com', 'first_name' => 'Eugen Cristian', 'last_name' => 'Țurcanu'],
+            ['line' => 3, 'organization' => 'HAC LON TRAO', 'slug' => 'tao-su-sorin-qkd', 'email' => 'junona2121@proton.me', 'first_name' => 'Sorin', 'last_name' => '-'],
+            ['line' => 5, 'organization' => 'MANH SU TU', 'slug' => 'ophate', 'email' => 'bok_qkd@yahoo.com', 'first_name' => 'Vasile', 'last_name' => 'Boca'],
+        ], $clubs);
+    }
+
+    public function test_missing_column_or_file_fails(): void
+    {
+        file_put_contents($this->file, "Nume,Club,E-mail\nPop Ana,Alpha,a@example.test\n");
+        $this->assertSame(1, Artisan::call('qwankido:create-clubs', ['file' => $this->file]));
+        $this->assertStringContainsString('domeniu', Artisan::output());
+
+        $this->assertSame(1, Artisan::call('qwankido:create-clubs', ['file' => $this->file.'.missing']));
+        $this->assertSame(0, Organization::query()->count());
+    }
+
+    public function test_invalid_row_is_reported_without_blocking_the_others(): void
+    {
+        $this->writeCsv([
+            ['t', 'Pop Ana', 'Club Alpha', 'not-an-email', 'alpha'],
+            ['t', 'Ionescu Ion', 'Club Beta', 'beta@example.test', 'beta'],
+        ]);
+
+        $this->assertSame(1, Artisan::call('qwankido:create-clubs', ['file' => $this->file]));
+        $this->assertFalse(Organization::query()->where('slug', 'alpha')->exists());
+        $this->assertTrue(Organization::query()->where('slug', 'beta')->exists());
     }
 
     public function test_create_provisions_each_club_and_is_idempotent(): void
     {
-        $this->assertSame(0, Artisan::call('qwankido:create-clubs', ['--file' => $this->file]));
+        $this->assertSame(0, Artisan::call('qwankido:create-clubs', ['file' => $this->file]));
 
         $organization = Organization::query()->where('slug', 'alpha')->firstOrFail();
         $this->assertSame('https://alpha.sifu.ro', $organization->url);
+        $beta = Organization::query()->where('slug', 'beta')->firstOrFail();
+        $this->assertSame('Club Beta', $beta->name);
+        $betaAdmin = User::withoutGlobalScopes()->where('organization_id', $beta->id)->sole();
+        $this->assertSame(['beta@example.test', 'Ion', 'Ionescu'], [$betaAdmin->email, $betaAdmin->first_name, $betaAdmin->last_name]);
 
         $user = User::withoutGlobalScopes()->where('organization_id', $organization->id)->where('email', 'alpha@example.test')->firstOrFail();
         $this->assertTrue(Hash::check('qwankido', $user->password));
@@ -81,22 +112,22 @@ class QwanKiDoClubsCommandTest extends TestCase
         $this->assertTrue($events['Antrenament']->occurrences()->exists());
         $this->assertSame(1, $events['Stagiu']->occurrences()->count());
 
-        $this->assertSame(0, Artisan::call('qwankido:create-clubs', ['--file' => $this->file]));
+        $this->assertSame(0, Artisan::call('qwankido:create-clubs', ['file' => $this->file]));
         $this->assertSame(2, Organization::query()->whereIn('slug', ['alpha', 'beta'])->count());
     }
 
     public function test_delete_removes_only_listed_organizations(): void
     {
-        Artisan::call('qwankido:create-clubs', ['--file' => $this->file]);
+        Artisan::call('qwankido:create-clubs', ['file' => $this->file]);
         $other = Organization::query()->create(['name' => 'Other', 'slug' => 'other']);
-        // Same slug as a listed club is not enough: the admin e-mail must match too.
-        file_put_contents($this->file, '<?php return '.var_export([
-            ['organization' => 'Club Alpha', 'slug' => 'alpha', 'email' => 'alpha@example.test', 'first_name' => 'Ana', 'last_name' => 'Pop'],
-            ['organization' => 'Club Beta', 'slug' => 'beta', 'email' => 'beta@example.test', 'first_name' => 'Ion', 'last_name' => 'Ionescu'],
-            ['organization' => 'Other', 'slug' => 'other', 'email' => 'nobody@example.test', 'first_name' => 'X', 'last_name' => 'Y'],
-        ], true).';');
+        // Same slug as a CSV row is not enough: the admin e-mail must match too.
+        $this->writeCsv([
+            ['t', 'Pop Ana', 'Club Alpha', 'alpha@example.test', 'alpha'],
+            ['t', 'Ionescu Ion', 'Club Beta', 'beta@example.test', 'beta'],
+            ['t', 'Y X', 'Other', 'nobody@example.test', 'other'],
+        ]);
 
-        $this->assertSame(0, Artisan::call('qwankido:delete-clubs', ['--file' => $this->file, '--force' => true]));
+        $this->assertSame(0, Artisan::call('qwankido:delete-clubs', ['file' => $this->file, '--force' => true]));
 
         $this->assertFalse(Organization::query()->whereIn('slug', ['alpha', 'beta'])->exists());
         $this->assertTrue(Organization::query()->whereKey($other->id)->exists());
@@ -105,5 +136,15 @@ class QwanKiDoClubsCommandTest extends TestCase
         $this->assertSame(0, EventCategory::withoutGlobalScopes()->withTrashed()->count());
         $this->assertSame(0, LocationGroup::withoutGlobalScopes()->count());
         $this->assertFalse(Group::withoutGlobalScopes()->where('name', 'like', 'alpha-%')->exists());
+    }
+
+    private function writeCsv(array $rows): void
+    {
+        $handle = fopen($this->file, 'wb');
+        fputcsv($handle, ['Timestamp', 'Nume', 'Club', 'E-mail', 'Domeniu'], ',', '"', '');
+        foreach ($rows as $row) {
+            fputcsv($handle, $row, ',', '"', '');
+        }
+        fclose($handle);
     }
 }
