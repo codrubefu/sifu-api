@@ -35,7 +35,7 @@ class Organization extends Model
 
     protected function casts(): array
     {
-        return ['is_demo' => 'boolean'];
+        return ['is_demo' => 'boolean', 'send_user_created_email' => 'boolean'];
     }
 
     public function users(): HasMany
@@ -56,6 +56,11 @@ class Organization extends Model
     public function locationGroups(): HasMany
     {
         return $this->hasMany(LocationGroup::class);
+    }
+
+    public function disabledModules(): HasMany
+    {
+        return $this->hasMany(OrganizationDisabledModule::class);
     }
 
     public function smtpSetting(): HasOne

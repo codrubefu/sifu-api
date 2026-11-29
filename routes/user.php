@@ -28,12 +28,12 @@ Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): vo
     Route::get('/me', [MeController::class, 'show']);
     Route::patch('/me/password', [MeController::class, 'updatePassword']);
     Route::get('/me/custom-fields', [MeController::class, 'customFields']);
-    Route::get('/me/events', [MeController::class, 'events']);
-    Route::get('/me/services', [MeController::class, 'services']);
+    Route::get('/me/events', [MeController::class, 'events'])->middleware('module:events');
+    Route::get('/me/services', [MeController::class, 'services'])->middleware('module:services');
     Route::get('/me/children', [MeController::class, 'children']);
-    Route::get('/me/grades', [MeController::class, 'grades']);
-    Route::get('/me/documents', [MeController::class, 'documents']);
-    Route::get('/me/documents/{document}/download', [MeController::class, 'downloadDocument']);
+    Route::get('/me/grades', [MeController::class, 'grades'])->middleware('module:grades');
+    Route::get('/me/documents', [MeController::class, 'documents'])->middleware('module:user-documents');
+    Route::get('/me/documents/{document}/download', [MeController::class, 'downloadDocument'])->middleware('module:user-documents');
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me/privacy/data', [GdprController::class, 'access']);
     Route::post('/me/privacy/exports', [GdprController::class, 'export']);
@@ -104,14 +104,14 @@ Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): vo
     Route::put('/users/{user}/grades/{userGrade}', [GradeController::class, 'userUpdate'])->middleware('right:grades.manage');
     Route::patch('/users/{user}/grades/{userGrade}', [GradeController::class, 'userUpdate'])->middleware('right:grades.manage');
     Route::delete('/users/{user}/grades/{userGrade}', [GradeController::class, 'userDestroy'])->middleware('right:grades.manage');
-    Route::get('/users/{user}/documents', [UserDocumentController::class, 'index'])->middleware('right:user-documents.view');
-    Route::post('/users/{user}/documents', [UserDocumentController::class, 'store'])->middleware('right:user-documents.upload');
-    Route::post('/users/{user}/documents/{document}/replace', [UserDocumentController::class, 'replace'])->middleware('right:user-documents.upload');
-    Route::post('/users/{user}/documents/{document}/download-url', [UserDocumentController::class, 'signedDownloadUrl'])->middleware('right:user-documents.view');
+    Route::get('/users/{user}/documents', [UserDocumentController::class, 'index'])->middleware(['module:user-documents', 'right:user-documents.view']);
+    Route::post('/users/{user}/documents', [UserDocumentController::class, 'store'])->middleware(['module:user-documents', 'right:user-documents.upload']);
+    Route::post('/users/{user}/documents/{document}/replace', [UserDocumentController::class, 'replace'])->middleware(['module:user-documents', 'right:user-documents.upload']);
+    Route::post('/users/{user}/documents/{document}/download-url', [UserDocumentController::class, 'signedDownloadUrl'])->middleware(['module:user-documents', 'right:user-documents.view']);
     Route::get('/users/{user}/documents/{document}/download', [UserDocumentController::class, 'download'])
-        ->middleware('right:user-documents.view')
+        ->middleware(['module:user-documents', 'right:user-documents.view'])
         ->name('user-documents.download');
-    Route::delete('/users/{user}/documents/{document}', [UserDocumentController::class, 'destroy'])->middleware('right:user-documents.delete');
+    Route::delete('/users/{user}/documents/{document}', [UserDocumentController::class, 'destroy'])->middleware(['module:user-documents', 'right:user-documents.delete']);
     Route::get('/users/{user}', [UserController::class, 'show'])->middleware('right:users.view');
     Route::put('/users/{user}', [UserController::class, 'update'])->middleware('right:users.manage');
     Route::patch('/users/{user}', [UserController::class, 'update'])->middleware('right:users.manage');

@@ -7,6 +7,17 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class UserResource extends JsonResource
 {
+    /** @var list<string>|null Modules disabled for the organization; only set by /me. */
+    private ?array $disabledModules = null;
+
+    /** @param list<string> $modules */
+    public function withDisabledModules(array $modules): static
+    {
+        $this->disabledModules = $modules;
+
+        return $this;
+    }
+
     public function toArray(Request $request): array
     {
         return [
@@ -56,6 +67,7 @@ class UserResource extends JsonResource
                 'activeServices',
                 fn () => $this->activeServices->isNotEmpty()
             ),
+            'disabled_modules' => $this->when($this->disabledModules !== null, fn () => $this->disabledModules),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];

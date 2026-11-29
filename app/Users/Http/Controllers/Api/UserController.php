@@ -23,7 +23,6 @@ use App\Users\Models\UserDocument;
 use App\Users\Services\BusinessActivityLogger;
 use App\Users\Services\GdprErasureService;
 use App\Users\Services\OrganizationAccessService;
-use App\Users\Services\PasswordSetupTokenService;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,7 +37,6 @@ class UserController extends Controller
         private readonly BusinessActivityLogger $activityLogger,
         private readonly GdprErasureService $gdprErasureService,
         private readonly ServiceDocumentSequenceService $documentSequences,
-        private readonly PasswordSetupTokenService $passwordSetupTokens,
     ) {}
 
     public function index(ListUsersRequest $request): AnonymousResourceCollection
@@ -213,8 +211,8 @@ class UserController extends Controller
             return $user;
         });
 
-        if (filled($user->email)) {
-            DB::afterCommit(fn () => $this->sendPasswordSetupEmail($user));
+        if (filled($user->email) && $user->organization?->send_user_created_email) {
+            DB::afterCommit(fn () => $this->sendAccountCreatedEmail($user));
         }
 
         return (new UserResource($this->loadUserForResponse($user, $request->user()?->organization_id, true)))
@@ -222,11 +220,14 @@ class UserController extends Controller
             ->setStatusCode(201);
     }
 
-    private function sendPasswordSetupEmail(User $user): void
+    /**
+     * Only sent when the organization enabled `send_user_created_email`. No
+     * token is issued here: the link opens the forgot-password form, which
+     * mails a regular reset link when the user asks for one.
+     */
+    private function sendAccountCreatedEmail(User $user): void
     {
-        $token = $this->passwordSetupTokens->generate($user);
-
-        Mail::to($user->email)->queue(new PasswordSetupMail($user, $token, isNewAccount: true));
+        Mail::to($user->email)->queue(new PasswordSetupMail($user, null, isNewAccount: true));
     }
 
     public function show(User $user): UserResource

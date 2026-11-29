@@ -18,14 +18,18 @@ class PasswordSetupMail extends Mailable implements ShouldQueue
 
     public function __construct(
         public User $user,
-        string $token,
+        ?string $token,
         public bool $isNewAccount = true,
     ) {
         $frontendUrl = $user->organization?->url ?: config('app.frontend_url');
+        $origin = self::toOrigin((string) $frontendUrl);
+        $email = urlencode((string) $user->email);
 
-        $this->link = self::toOrigin((string) $frontendUrl)
-            .'/set-password?token='.$token
-            .'&email='.urlencode((string) $user->email);
+        // New accounts get a link to the forgot-password form (email prefilled);
+        // the user requests a reset link from there to set the first password.
+        $this->link = $isNewAccount || blank($token)
+            ? $origin.'/forgot-password?email='.$email
+            : $origin.'/set-password?token='.$token.'&email='.$email;
     }
 
     /**

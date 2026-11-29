@@ -7,13 +7,21 @@ use Illuminate\Mail\Mailable;
 
 class OrganizationMailerService
 {
+    public function __construct(private readonly OrganizationAccessService $access) {}
+
     /**
      * Register a dynamic Laravel mailer built from the organization's SMTP
      * settings and return its name, or null when the organization has no usable
      * settings (callers should then fall back to the system default mailer).
+     * Settings are ignored when the organization's `smtp-settings` module is
+     * disabled, so mail goes through the application's own SMTP.
      */
     public function mailerNameFor(Organization $organization): ?string
     {
+        if ($this->access->isModuleDisabled('smtp-settings', $organization->id)) {
+            return null;
+        }
+
         $settings = $organization->smtpSetting;
 
         if (! $settings || ! $settings->active || blank($settings->host) || blank($settings->from_address)) {

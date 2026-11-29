@@ -55,10 +55,10 @@ class EmailTemplateTest extends TestCase
     {
         $user = User::factory()->create(['first_name' => '<script>alert(1)</script>']);
         EmailTemplate::create(['organization_id' => $user->organization_id, 'type' => 'account.created', 'subject' => 'Welcome {{first_name}}', 'body' => '{{first_name}} {{setup_url}}']);
-        $mail = new PasswordSetupMail($user, 'test-token');
+        $mail = new PasswordSetupMail($user, null);
         $html = $mail->render();
         $this->assertStringContainsString('&lt;script&gt;', $html);
-        $this->assertStringContainsString('test-token', $html);
+        $this->assertStringContainsString('/forgot-password?email=', $html);
         $reset = (new PasswordSetupMail($user, 'reset-token', false))->build();
         $this->assertSame('Resetare parolă', $reset->subject);
     }

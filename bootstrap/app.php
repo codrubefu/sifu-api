@@ -24,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'auth.bearer' => AuthenticateBearerToken::class,
             'right' => RequireRight::class,
+            'module' => \App\Users\Http\Middleware\RequireModule::class,
             'organization.limits' => \App\Users\Http\Middleware\EnforceOrganizationLimits::class,
         ]);
     })

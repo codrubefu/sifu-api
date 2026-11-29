@@ -192,6 +192,13 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'organization_id', type: 'integer', nullable: true, example: 1),
         new OA\Property(property: 'email_verified_at', type: 'string', format: 'date-time', nullable: true),
         new OA\Property(
+            property: 'disabled_modules',
+            description: 'Only on GET /me: modules (zones) disabled for the organization by the platform operator. They override every right: their rights are never returned and their routes answer 403 "Module disabled.".',
+            type: 'array',
+            items: new OA\Items(type: 'string'),
+            example: ['user-documents'],
+        ),
+        new OA\Property(
             property: 'groups',
             type: 'array',
             items: new OA\Items(ref: '#/components/schemas/Group'),

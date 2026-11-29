@@ -295,11 +295,12 @@ class UserCrudTest extends TestCase
         ]);
     }
 
-    public function test_creating_user_sends_password_setup_email(): void
+    public function test_creating_user_sends_account_created_email_when_organization_enabled_it(): void
     {
         Mail::fake();
 
-        [, $token] = $this->authenticatedUserWithRights(['users.manage']);
+        [$admin, $token] = $this->authenticatedUserWithRights(['users.manage']);
+        $admin->organization->forceFill(['send_user_created_email' => true, 'url' => 'https://club.example.com'])->save();
 
         $this->withHeader('Authorization', "Bearer {$token}")
             ->postJson('/api/users', [
@@ -311,8 +312,29 @@ class UserCrudTest extends TestCase
             ->assertCreated();
 
         Mail::assertQueued(PasswordSetupMail::class, function (PasswordSetupMail $mail) {
-            return $mail->hasTo('password-setup@example.com') && $mail->isNewAccount === true;
+            return $mail->hasTo('password-setup@example.com')
+                && $mail->isNewAccount === true
+                && $mail->link === 'https://club.example.com/forgot-password?email='.urlencode('password-setup@example.com');
         });
+        $this->assertDatabaseCount(\App\Users\Models\PasswordSetupToken::class, 0);
+    }
+
+    public function test_creating_user_does_not_send_email_when_organization_option_is_off(): void
+    {
+        Mail::fake();
+
+        [$admin, $token] = $this->authenticatedUserWithRights(['users.manage']);
+        $this->assertFalse($admin->organization->fresh()->send_user_created_email);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/users', [
+                'first_name' => 'New',
+                'last_name' => 'User',
+                'email' => 'no-mail@example.com',
+            ])
+            ->assertCreated();
+
+        Mail::assertNothingQueued();
     }
 
     public function test_user_email_must_be_unique_within_same_organization(): void

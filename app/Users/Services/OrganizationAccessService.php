@@ -2,6 +2,7 @@
 
 namespace App\Users\Services;
 
+use App\Users\Models\OrganizationDisabledModule;
 use App\Users\Models\Right;
 use App\Users\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -14,6 +15,9 @@ use Illuminate\Support\Str;
 
 class OrganizationAccessService
 {
+    /** @var array<int, list<string>> */
+    private array $disabledModulesCache = [];
+
     public function deleteManyToManySetting(
         ?int $organizationId,
         string $model,
@@ -81,15 +85,64 @@ class OrganizationAccessService
             return [];
         }
 
-        $disabledGroups = config("organization-access.disabled_right_groups.{$organizationId}", []);
         $rightGroups = config('organization-access.right_groups', []);
 
-        return collect(Arr::wrap($disabledGroups))
+        return collect($this->disabledModulesForOrganization($organizationId))
             ->flatMap(fn (string $group): array => Arr::wrap($rightGroups[$group] ?? []))
             ->filter()
             ->unique()
             ->values()
             ->all();
+    }
+
+    /**
+     * Modules switched off for the organization: stored per organization in
+     * organization_disabled_modules, plus the legacy config fallback
+     * (organization-access.disabled_right_groups). This switch has priority over
+     * every right a group grants.
+     *
+     * @return list<string>
+     */
+    public function disabledModulesForOrganization(?int $organizationId): array
+    {
+        if ($organizationId === null) {
+            return [];
+        }
+
+        $fromConfig = Arr::wrap(config("organization-access.disabled_right_groups.{$organizationId}", []));
+        $fromDatabase = $this->disabledModulesCache[$organizationId] ??= OrganizationDisabledModule::query()
+            ->where('organization_id', $organizationId)
+            ->pluck('module')
+            ->all();
+
+        return collect([...$fromConfig, ...$fromDatabase])
+            ->filter(fn ($module): bool => is_string($module) && $module !== '')
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    public function isModuleDisabled(string $module, ?int $organizationId): bool
+    {
+        return in_array($module, $this->disabledModulesForOrganization($organizationId), true);
+    }
+
+    /** @return list<string> */
+    public function availableModules(): array
+    {
+        return array_keys(config('organization-access.right_groups', []));
+    }
+
+    public function forgetDisabledModules(?int $organizationId = null): void
+    {
+        if ($organizationId === null) {
+            $this->disabledModulesCache = [];
+
+            return;
+        }
+
+        unset($this->disabledModulesCache[$organizationId]);
     }
 
     public function isRightDisabledForOrganization(string $rightName, ?int $organizationId): bool

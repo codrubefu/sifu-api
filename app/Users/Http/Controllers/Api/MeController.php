@@ -51,9 +51,10 @@ class MeController extends Controller
 
     public function show(Request $request): UserResource
     {
-        return new UserResource(
-            $this->organizationAccess->loadUserAccessRelations($this->resolveSubject($request))
-        );
+        $subject = $this->resolveSubject($request);
+
+        return (new UserResource($this->organizationAccess->loadUserAccessRelations($subject)))
+            ->withDisabledModules($this->organizationAccess->disabledModulesForOrganization($subject->organization_id));
     }
 
     public function children(Request $request): AnonymousResourceCollection
