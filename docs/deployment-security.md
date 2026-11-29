@@ -20,4 +20,5 @@ Account mail (forgot password, account created), campaigns, exports and notifica
 ```
 
 * **Supervised worker available (VPS/Docker):** run `php artisan queue:work` permanently (supervisor/systemd) and keep `QUEUE_WORK_VIA_SCHEDULER=false`.
-* **Shared hosting (no long-running processes):** set `QUEUE_WORK_VIA_SCHEDULER=true`. Each minute the scheduler starts `queue:work --stop-when-empty --max-time=50`, which drains the queue and exits (no overlap). Queued mail goes out within about one minute.
+* **Shared hosting (no long-running processes, e.g. Hostico):** set `QUEUE_WORK_VIA_SCHEDULER=true`. On each scheduler run (cron every 1–5 minutes) it starts `queue:work database --stop-when-empty --max-time=120 --timeout=90 --tries=3`, which drains the queue and exits (`withoutOverlapping`, no overlap). `DB_QUEUE_RETRY_AFTER` (default 180) must exceed `--timeout`.
+* **Global e-mail limit:** `MAIL_MAX_PER_HOUR` (default 500) caps all outgoing mail (every mailer, queued and sync) per clock hour, atomically in the database; over-limit jobs wait in `jobs` for the next window. Full Hostico setup, PHP CLI path, monitoring (`php artisan email:queue-status`) and debugging: [email-queue-hostico.md](email-queue-hostico.md).

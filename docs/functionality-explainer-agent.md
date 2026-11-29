@@ -591,6 +591,28 @@ Functional behavior:
 - Templates live in `config/notifications.php` and use placeholders like `:service`, `:expires_at`, `:event`, `:message`.
 - Event types include `service.activated`, `service.expiring`, `service.expired`, `schedule.changed`, `activity.resumed`, `announcement.urgent`, and `occurrence.cancelled` (dispatched by `EventOccurrenceController::cancel()` to participants of a cancelled occurrence).
 
+- Mail deliveries are tagged with the user's organization/user/template and idempotency key `notification-delivery:{id}`; see "Outgoing e-mail: global hourly limit and email_logs" below. When the hourly limit is used up the delivery stays `pending`, no `notification_attempts` row is created, and the job is deferred to the next window (not failed).
+
+### Outgoing e-mail: global hourly limit and email_logs
+
+Main files:
+
+- `app/Notifications/Mail/RateLimitedMailManager.php` (bound over `mail.manager` in `AppServiceProvider::register`)
+- `app/Notifications/Mail/RateLimitedTransport.php`, `EmailContext.php`, `EmailRateLimitExceeded.php`
+- `app/Notifications/Services/EmailRateLimiter.php`, `app/Notifications/Models/EmailLog.php`
+- `app/Notifications/Jobs/Middleware/DeferWhenEmailRateLimited.php`
+- `app/Console/Commands/EmailQueueStatus.php` (`php artisan email:queue-status`)
+- `database/migrations/2026_11_29_000003_create_email_rate_limits_and_logs_tables.php`
+- Operations guide: `docs/email-queue-hostico.md`
+
+Functional behavior:
+
+- Every mailer (default, dynamic `organization_{id}`, `Mail::build`) sends through `RateLimitedTransport`, so the limit `config('mail.max_per_hour')` (`MAIL_MAX_PER_HOUR`, default 500) applies to all mail, queued or synchronous, all organizations together.
+- Fixed clock-hour windows in `email_rate_limits`; a slot is reserved with an atomic conditional `UPDATE` before SMTP, the transaction is closed before SMTP. Accepted → `sent`; explicit SMTP rejection or failed connection/auth → `failed` and slot released; ambiguous connection loss → `uncertain`, slot kept. Reservations left `reserved` for 15 minutes become `uncertain` (hourly schedule + status command).
+- Over the limit the transport throws `EmailRateLimitExceeded` without contacting SMTP. Queued `PasswordSetupMail` and `SendNotificationDelivery` use `DeferWhenEmailRateLimited`: a fresh copy is queued for the next window and the current job deleted in one transaction (no attempt consumed, nothing in `failed_jobs`). On the sync queue the exception reaches the caller.
+- `email_logs` records each e-mail that reached the transport: `organization_id` (from the `X-Sifu-Organization-Id` header, else from the `organization_{id}` mailer name), `user_id`, `mailer`, `type` (`account.created`, `password.reset`, notification template), `subject`, `recipients`, `status`, `error`, `message_id`, `sent_at`. Internal `X-Sifu-*` headers are stripped before sending. Organization deletion cascades; GDPR erasure nulls `user_id`, `recipients`, `subject`. No API endpoint exposes the table yet.
+- Duplicates: a message whose idempotency key (`password-setup:{uuid}` serialized with the mailable, `notification-delivery:{id}`) is already `sent` is not sent again; a `duplicate` row is written.
+
 Known overlap:
 
 - `DispatchServiceLifecycleNotifications` is the new generic notification job.
@@ -622,6 +644,8 @@ Scheduled in `routes/console.php`:
 - `SendExpiringServiceSms`: daily, sends legacy SMS service expiration notices.
 - `TransitionArticlePublicationStatus`: every minute, publishes scheduled articles and expires old articles.
 - Campaign scheduler callback: every minute, queues `DispatchCampaign` for due scheduled campaigns; `CampaignService` expands their current tenant-safe audience.
+- `email.recover-stale-reservations`: hourly, marks interrupted e-mail reservations `uncertain`.
+- `queue.work-via-scheduler` (only with `QUEUE_WORK_VIA_SCHEDULER=true`): every scheduler run, `queue:work database --stop-when-empty --max-time=120 --timeout=90 --tries=3`, without overlapping (shared hosting / Hostico, see `docs/email-queue-hostico.md`).
 
 Console commands:
 
@@ -629,6 +653,7 @@ Console commands:
 - `DeleteOrganisation`: deletes organization-owned data in a controlled order.
 - `SeedUsers`: seeds users.
 - `SendExpiringServiceSms`: command wrapper for the expiring SMS job.
+- `email:queue-status`: global e-mail limit, used/available slots, next reset, pending/delayed/stuck/failed jobs and processing status.
 
 ## Data Model Cheat Sheet
 

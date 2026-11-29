@@ -43,6 +43,7 @@ to find adjacent cases. Do not load every test in a row by default.
 | --- | --- | --- |
 | SMSPortal HTTP | `app/Sms/Services/SmsPortalService.php`; `config/services.php` → `smsportal` holds endpoint/auth/timeout/encoding | `tests/Unit/SmsPortalServiceTest.php` |
 | SMTP per organization | `app/Users/Services/OrganizationMailerService.php`, encrypted `SmtpSetting`; `config/mail.php`, account mail views | `SmtpSettingCrudTest`, `PasswordResetTest` |
+| Global e-mail limit / email log / cron queue | `app/Notifications/Mail/RateLimitedTransport.php`, `Services/EmailRateLimiter.php`, `Jobs/Middleware/DeferWhenEmailRateLimited.php`, `email:queue-status`; `docs/email-queue-hostico.md` | `EmailRateLimitTest`, `EmailRateLimiterLockingTest`, `EmailSmtpTransportTest` |
 | HTTP push | `app/Notifications/Services/NotificationSender.php::push`; `config/services.php` → `push`; device invalidation and legacy token fallback live here | Start at `EventNotificationLayerTest`; check provider-fake coverage before changing transport |
 | Payment callback | `routes/payment.php` → `PaymentController::callback` → `PaymentService::processCallback`; `config/services.php` → `payments` | `PaymentApiTest`, `PaymentLifecycleTest` |
 | File scanning/storage | `app/Users/Services/AntivirusScanner.php` invokes configured ClamAV binary; document/export controllers/jobs use Laravel Storage; `config/filesystems.php` | `UserDocumentTest`, `GdprWorkflowTest` |

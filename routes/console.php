@@ -4,6 +4,7 @@ use App\Campaigns\Jobs\DispatchCampaign;
 use App\Campaigns\Models\Campaign;
 use App\Events\Jobs\ExtendRecurringEventOccurrences;
 use App\Notifications\Jobs\DispatchServiceLifecycleNotifications;
+use App\Notifications\Services\EmailRateLimiter;
 use App\Articles\Jobs\TransitionArticlePublicationStatus;
 use App\Service\Jobs\SendExpiringServiceSms;
 use Illuminate\Foundation\Inspiring;
@@ -37,11 +38,21 @@ Schedule::job(new TransitionArticlePublicationStatus)
     ->everyMinute()
     ->withoutOverlapping();
 
-// Shared hosting: drain the queue from cron instead of a permanent worker.
-// Kept last so the other every-minute tasks run before the worker starts.
+// E-mail reservations left open by a killed process become "uncertain" (slot kept
+// until the window ends). Cheap; also visible through `php artisan email:queue-status`.
+Schedule::call(fn () => app(EmailRateLimiter::class)->recoverStaleReservations())
+    ->name('email.recover-stale-reservations')
+    ->hourly()
+    ->withoutOverlapping();
+
+// Shared hosting (Hostico): drain the database queue from cron instead of a permanent
+// worker. The worker exits when the queue is empty or after 120s; retry_after (180s)
+// exceeds --timeout. withoutOverlapping uses an atomic cache lock (expires after 5 min
+// if the process is killed), so cron runs never overlap. Kept last so the other tasks
+// run before the worker starts. See docs/email-queue-hostico.md.
 if (config('queue.work_via_scheduler')) {
-    Schedule::command('queue:work --stop-when-empty --max-time=50 --tries=3 --sleep=1')
+    Schedule::command('queue:work database --stop-when-empty --max-time=120 --timeout=90 --tries=3')
         ->name('queue.work-via-scheduler')
         ->everyMinute()
-        ->withoutOverlapping(2);
+        ->withoutOverlapping(5);
 }

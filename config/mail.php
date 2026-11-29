@@ -18,6 +18,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Global Hourly Sending Limit
+    |--------------------------------------------------------------------------
+    |
+    | Maximum e-mails the whole application (all organizations, all mailers,
+    | queued and synchronous) may hand to SMTP per fixed clock hour. Enforced
+    | atomically in the database by App\Notifications\Services\EmailRateLimiter.
+    | See docs/email-queue-hostico.md.
+    |
+    */
+
+    'max_per_hour' => (int) env('MAIL_MAX_PER_HOUR', 500),
+
+    /*
+    |--------------------------------------------------------------------------
     | Mailer Configurations
     |--------------------------------------------------------------------------
     |
@@ -39,13 +53,17 @@ return [
 
         'smtp' => [
             'transport' => 'smtp',
-            'scheme' => env('MAIL_SCHEME'),
+            // MAIL_SCHEME wins; otherwise MAIL_ENCRYPTION=ssl means implicit TLS (smtps,
+            // usually port 465). "tls"/empty → smtp with automatic STARTTLS (587);
+            // with no scheme Laravel also picks smtps for port 465.
+            'scheme' => env('MAIL_SCHEME', strtolower((string) env('MAIL_ENCRYPTION')) === 'ssl' ? 'smtps' : null),
             'url' => env('MAIL_URL'),
             'host' => env('MAIL_HOST', '127.0.0.1'),
             'port' => env('MAIL_PORT', 2525),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
-            'timeout' => null,
+            // Seconds; keeps a hung SMTP server below the queue worker --timeout (90s).
+            'timeout' => (int) env('MAIL_TIMEOUT', 30),
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 

@@ -4,6 +4,8 @@ namespace App\Users\Providers;
 
 use App\Notifications\Events\NotificationRequested;
 use App\Notifications\Listeners\QueueNotificationDeliveries;
+use App\Notifications\Mail\RateLimitedMailManager;
+use Illuminate\Support\Testing\Fakes\MailFake;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -20,6 +22,11 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->scoped(\App\Users\Services\OrganizationSubscriptionService::class);
         $this->app->scoped(\App\Users\Services\OrganizationAccessService::class);
+
+        // Every mailer sends through RateLimitedTransport (global hourly limit + email_logs).
+        $this->app->extend('mail.manager', fn ($manager, $app) => $manager instanceof MailFake || $manager instanceof RateLimitedMailManager
+            ? $manager
+            : new RateLimitedMailManager($app));
     }
 
     /**

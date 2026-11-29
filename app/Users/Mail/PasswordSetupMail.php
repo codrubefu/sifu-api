@@ -2,6 +2,8 @@
 
 namespace App\Users\Mail;
 
+use App\Notifications\Jobs\Middleware\DeferWhenEmailRateLimited;
+use App\Notifications\Mail\EmailContext;
 use App\Notifications\Services\EmailTemplateService;
 use App\Users\Models\User;
 use App\Users\Services\OrganizationMailerService;
@@ -9,6 +11,8 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Str;
+use Symfony\Component\Mime\Email;
 
 class PasswordSetupMail extends Mailable implements ShouldQueue
 {
@@ -16,11 +20,15 @@ class PasswordSetupMail extends Mailable implements ShouldQueue
 
     public string $link;
 
+    /** Stable across retries/deferrals: a message already accepted by SMTP is not sent twice. */
+    public string $idempotencyKey;
+
     public function __construct(
         public User $user,
         ?string $token,
         public bool $isNewAccount = true,
     ) {
+        $this->idempotencyKey = 'password-setup:'.Str::uuid();
         $frontendUrl = $user->organization?->url ?: config('app.frontend_url');
         $origin = self::toOrigin((string) $frontendUrl);
         $email = urlencode((string) $user->email);
@@ -57,6 +65,12 @@ class PasswordSetupMail extends Mailable implements ShouldQueue
         return $origin;
     }
 
+    /** Queued copies wait for the next window instead of failing when the hourly limit is reached. */
+    public function middleware(): array
+    {
+        return [new DeferWhenEmailRateLimited];
+    }
+
     public function build(): self
     {
         $mail = $this
@@ -71,6 +85,14 @@ class PasswordSetupMail extends Mailable implements ShouldQueue
         if ($this->user->organization) {
             app(OrganizationMailerService::class)->apply($mail, $this->user->organization);
         }
+
+        $mail->withSymfonyMessage(fn (Email $message) => EmailContext::tag(
+            $message,
+            $this->user->organization_id,
+            $this->user->id,
+            $this->isNewAccount ? 'account.created' : 'password.reset',
+            $this->idempotencyKey,
+        ));
 
         return $mail;
     }

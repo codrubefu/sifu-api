@@ -32,11 +32,14 @@ class OrganizationMailerService
 
         config(["mail.mailers.{$mailerName}" => [
             'transport' => 'smtp',
+            // Laravel derives the scheme from the port unless given: "ssl" means implicit TLS.
+            'scheme' => $settings->encryption === 'ssl' ? 'smtps' : null,
             'host' => $settings->host,
             'port' => $settings->port,
             'encryption' => $settings->encryption,
             'username' => $settings->username,
             'password' => $settings->password,
+            'timeout' => config('mail.mailers.smtp.timeout'),
         ]]);
 
         return $mailerName;

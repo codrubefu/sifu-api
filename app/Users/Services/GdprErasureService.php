@@ -18,6 +18,8 @@ class GdprErasureService
             DB::table('article_user_receipts')->where('user_id', $subject->id)->delete();
             DB::table('custom_field_values')->where('entity_type', User::class)->where('entity_id', $subject->id)->delete();
             DB::table('notification_deliveries')->where('user_id', $subject->id)->delete();
+            // Keep the row (it still counts in the hourly e-mail window) but drop personal data.
+            DB::table('email_logs')->where('user_id', $subject->id)->update(['user_id' => null, 'recipients' => null, 'subject' => null, 'updated_at' => now()]);
             DB::table('user_documents')->where('organization_id', $subject->organization_id)->where('user_id', $subject->id)
                 ->orderBy('id')
                 ->get(['id', 'disk', 'path'])

@@ -137,7 +137,7 @@ class PasswordResetTest extends TestCase
         });
 
         $this->assertSame(
-            ['transport' => 'smtp', 'host' => 'smtp.custom-org.com', 'port' => 2525, 'encryption' => null, 'username' => null, 'password' => null],
+            ['transport' => 'smtp', 'scheme' => null, 'host' => 'smtp.custom-org.com', 'port' => 2525, 'encryption' => null, 'username' => null, 'password' => null, 'timeout' => config('mail.mailers.smtp.timeout')],
             config('mail.mailers.organization_'.$organization->id),
         );
     }
