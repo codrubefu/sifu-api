@@ -277,6 +277,7 @@ Teste automate: `php artisan test --filter='EmailRateLimit|EmailSmtpTransport'`.
 | `RECOVERING` / joburi blocate | Un worker a fost omorât (limită CPU/timp Hostico). Se reiau după `retry_after`. |
 | Joburi în `failed_jobs` | `queue:failed`, apoi `email_logs.error` (ex. `535 Authentication failed`, `550 ...`). |
 | Rânduri `uncertain` | Conexiune SMTP întreruptă sau proces omorât; destinatarul poate fi primit mesajul. |
+| `Call to undefined function Illuminate\Queue\pcntl_alarm()` în `laravel.log`, joburi cu `attempts` > `--tries` rămase rezervate, apoi `MaxAttemptsExceededException` | Hostingul încarcă `pcntl`, dar are `pcntl_alarm` în `disable_functions`. Rezolvat în cod de `App\Notifications\Queue\SignalSafeWorker` (folosește semnale doar dacă funcțiile sunt apelabile); necesită deploy + `php artisan config:clear`. |
 | Lock blocat după crash | Se eliberează singur în 5 min; forțat: `php artisan schedule:clear-cache`. |
 | Configurația nu se schimbă | `php artisan config:clear`. |
 
@@ -290,7 +291,7 @@ php artisan tinker --execute="Mail::raw('Test', fn(\$m) => \$m->to('tu@exemplu.r
 
 * Fără procese permanente: latența emailurilor = intervalul cronului (≤ 5 min la Hostico).
 * Hostico poate omorî procese care depășesc limite CPU/memorie/timp; de aceea `--max-time=120`.
-* `pcntl` poate lipsi → `--timeout` nu poate întrerupe forțat un job; `MAIL_TIMEOUT` limitează SMTP.
+* `pcntl` poate lipsi sau poate fi încărcat cu funcțiile dezactivate (`disable_functions`, cazul Hostico) → workerul (`SignalSafeWorker`) rulează fără semnale, iar `--timeout` nu poate întrerupe forțat un job; `MAIL_TIMEOUT` și `--max-time` limitează durata.
 * Furnizorul poate avea propriile limite (pe oră/zi, pe cont de email); `MAIL_MAX_PER_HOUR`
   trebuie setat la cel mult limita reală a contului SMTP.
 * Fereastra fixă poate permite până la 2×limită în 60 de minute care traversează ora fixă.

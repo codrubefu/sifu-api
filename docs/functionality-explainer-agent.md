@@ -645,7 +645,7 @@ Scheduled in `routes/console.php`:
 - `TransitionArticlePublicationStatus`: every minute, publishes scheduled articles and expires old articles.
 - Campaign scheduler callback: every minute, queues `DispatchCampaign` for due scheduled campaigns; `CampaignService` expands their current tenant-safe audience.
 - `email.recover-stale-reservations`: hourly, marks interrupted e-mail reservations `uncertain`.
-- `queue.work-via-scheduler` (only with `QUEUE_WORK_VIA_SCHEDULER=true`): every scheduler run, `queue:work database --stop-when-empty --max-time=120 --timeout=90 --tries=3`, without overlapping (shared hosting / Hostico, see `docs/email-queue-hostico.md`).
+- `queue.work-via-scheduler` (only with `QUEUE_WORK_VIA_SCHEDULER=true`): every scheduler run, `queue:work database --stop-when-empty --max-time=120 --timeout=90 --tries=3`, without overlapping (shared hosting / Hostico, see `docs/email-queue-hostico.md`). The container's `queue.worker` is `App\Notifications\Queue\SignalSafeWorker`: it uses async signals (job `--timeout`) only when `pcntl_async_signals`/`pcntl_signal`/`pcntl_alarm` are callable, so hosts that load pcntl but disable those functions no longer crash the daemon worker after reserving a job.
 
 Console commands:
 

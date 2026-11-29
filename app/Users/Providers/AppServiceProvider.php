@@ -5,6 +5,8 @@ namespace App\Users\Providers;
 use App\Notifications\Events\NotificationRequested;
 use App\Notifications\Listeners\QueueNotificationDeliveries;
 use App\Notifications\Mail\RateLimitedMailManager;
+use App\Notifications\Queue\SignalSafeWorker;
+use Illuminate\Queue\Worker;
 use Illuminate\Support\Testing\Fakes\MailFake;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -27,6 +29,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->extend('mail.manager', fn ($manager, $app) => $manager instanceof MailFake || $manager instanceof RateLimitedMailManager
             ? $manager
             : new RateLimitedMailManager($app));
+
+        // Hosting may load pcntl but disable pcntl_alarm(); see SignalSafeWorker.
+        $this->app->extend('queue.worker', fn (Worker $worker) => $worker instanceof SignalSafeWorker
+            ? $worker
+            : SignalSafeWorker::from($worker));
     }
 
     /**
