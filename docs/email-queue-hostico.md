@@ -158,7 +158,20 @@ site-ului. Ai nevoie de PHP ≥ 8.3 **CLI**:
   `MAIL_TIMEOUT=30` și `--max-time=120` limitează în continuare durata.
 * Calea aplicației: de obicei `/home/<user_cpanel>/sifu-api` (folderul cu `artisan`).
 
-### Comanda Cron (recomandată)
+### Script cron: `deploy/hostico-cron.sh` (cel mai simplu)
+
+Scriptul găsește singur un PHP potrivit (≥ 8.3, CLI, cu `pdo_mysql`; încearcă `/usr/local/bin/php`,
+`/opt/alt/php8x`, `/opt/cpanel/ea-php8x`, `php`; se poate forța cu `PHP_BIN=...`), rulează
+`schedule:run` și scrie în `storage/logs/cron.log` (rotit peste 5 MB):
+
+```cron
+* * * * * /bin/bash /home/USER/sifu-api/deploy/hostico-cron.sh
+```
+
+Diagnostic manual (PHP-urile găsite, `.env`, config cache, `schedule:list`, `schedule:run`,
+`email:queue-status`, ultimele linii din loguri): `bash deploy/hostico-cron.sh diag`.
+
+### Comanda Cron (fără script)
 
 cPanel → **Cron Jobs** → Add New Cron Job. Hostico poate impune minimum 5 minute; alege
 „Every 5 minutes” (`*/5 * * * *`) sau „Every minute” dacă e permis:
