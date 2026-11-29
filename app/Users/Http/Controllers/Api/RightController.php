@@ -2,6 +2,7 @@
 
 namespace App\Users\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Users\Http\Controllers\Controller;
 use App\Users\Http\Resources\RightResource;
 use App\Users\Models\Right;
@@ -36,7 +37,7 @@ class RightController extends Controller
                 });
             })
             ->orderBy('name')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return RightResource::collection($rights);
     }

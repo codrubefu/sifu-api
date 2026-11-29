@@ -10,6 +10,8 @@ use App\Users\Services\OrganizationAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class AuthController extends Controller
@@ -33,7 +35,10 @@ class AuthController extends Controller
             ->where('organization_id', $credentials['organization_id'])
             ->first();
 
-        if (! $user || ! $user->active || $user->password === null || ! Hash::check($credentials['password'], $user->password)) {
+        // Always run one hash check, so response time does not reveal whether the account exists.
+        $passwordMatches = Hash::check($credentials['password'], $user?->password ?? $this->dummyPasswordHash());
+
+        if (! $user || ! $user->active || $user->password === null || ! $passwordMatches) {
             $this->logAuthentication($request, false, $user?->id, (int) $credentials['organization_id'], $credentials['email']);
             return response()->json([
                 'message' => 'Invalid credentials.',
@@ -78,5 +83,10 @@ class AuthController extends Controller
         return response()->json([
             'message' => 'Logged out successfully.',
         ]);
+    }
+
+    private function dummyPasswordHash(): string
+    {
+        return Cache::rememberForever('auth.dummy_password_hash', fn (): string => Hash::make(Str::random(40)));
     }
 }

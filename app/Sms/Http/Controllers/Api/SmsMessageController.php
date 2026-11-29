@@ -2,6 +2,7 @@
 
 namespace App\Sms\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Sms\Http\Resources\SmsMessageResource;
 use App\Sms\Models\SmsMessage;
 use App\Users\Http\Controllers\Controller;
@@ -39,7 +40,7 @@ class SmsMessageController extends Controller
             ->when($request->filled('sent_to'), fn ($query) => $query->whereDate('sent_at', '<=', $request->string('sent_to')->toString()))
             ->orderByDesc('sent_at')
             ->orderByDesc('id')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return SmsMessageResource::collection($smsMessages);
     }

@@ -8,12 +8,17 @@ use App\Users\Models\ConsentRecord;
 use App\Users\Models\GdprExport;
 use App\Users\Models\GdprRequest;
 use App\Users\Models\User;
+use App\Users\Mail\EmailChangedMail;
 use App\Users\Services\GdprErasureService;
+use App\Users\Support\PrivilegeGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class GdprController extends Controller
@@ -72,6 +77,7 @@ class GdprController extends Controller
     public function rectify(Request $request, ?User $user = null): JsonResponse
     {
         $subject = $this->subject($request, $user);
+        abort_if($user && PrivilegeGuard::targetExceedsActor($request->user(), $subject), 403, 'You cannot modify a user with higher privileges than yours.');
         $data = $request->validate([
             'first_name' => ['sometimes', 'string', 'max:255'], 'last_name' => ['sometimes', 'string', 'max:255'],
             'phone' => [
@@ -82,15 +88,36 @@ class GdprController extends Controller
                 Rule::unique('users', 'phone')->where('organization_id', $subject->organization_id)->ignore($subject->id),
             ],
             'email' => ['sometimes', 'email', Rule::unique('users')->where('organization_id', $subject->organization_id)->ignore($subject->id)],
+            'current_password' => ['sometimes', 'nullable', 'string'],
         ]);
+        unset($data['current_password']);
+
+        $previousEmail = $subject->email;
+        $emailChanges = array_key_exists('email', $data)
+            && mb_strtolower((string) $data['email']) !== mb_strtolower((string) $previousEmail);
+
+        // Self-service e-mail change requires re-authentication: a stolen token
+        // alone must not be enough to redirect password resets to another inbox.
+        if ($emailChanges && ! $user && ! Hash::check((string) $request->input('current_password'), (string) $subject->password)) {
+            throw ValidationException::withMessages([
+                'current_password' => 'The current password is incorrect.',
+            ]);
+        }
+
         $subject->update($data);
+
+        if ($emailChanges && filled($previousEmail)) {
+            Mail::to($previousEmail)->queue(new EmailChangedMail($subject, $previousEmail, (string) $subject->email));
+        }
         GdprRequest::query()->create([
             'organization_id' => $subject->organization_id, 'user_id' => $subject->id, 'type' => 'rectification',
             'status' => 'completed', 'requested_by' => $request->user()->id, 'processed_by' => $request->user()->id, 'processed_at' => now(),
             'execution_proof' => ['fields' => array_keys($data)],
         ]);
 
-        return response()->json(['data' => $subject->fresh()]);
+        return response()->json([
+            'data' => $subject->fresh()->only(['id', 'user_code', 'first_name', 'last_name', 'phone', 'email', 'active', 'created_at', 'updated_at']),
+        ]);
     }
 
     public function consent(Request $request, ?User $user = null): JsonResponse

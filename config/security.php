@@ -8,6 +8,7 @@ return [
 
     'rate_limits' => [
         'login_per_minute' => (int) env('RATE_LIMIT_LOGIN_PER_MINUTE', 5),
+        'login_per_account_per_hour' => (int) env('RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR', 20),
         'callbacks_per_minute' => (int) env('RATE_LIMIT_CALLBACKS_PER_MINUTE', 60),
         'expensive_per_minute' => (int) env('RATE_LIMIT_EXPENSIVE_PER_MINUTE', 10),
     ],
@@ -28,5 +29,16 @@ return [
             'numbers' => env('ADMIN_PASSWORD_NUMBERS', true),
             'symbols' => env('ADMIN_PASSWORD_SYMBOLS', false),
         ],
+    ],
+
+    // Organization SMTP settings may only point to public hosts (SSRF protection).
+    // Enable only for local development with an internal mail catcher.
+    'smtp' => [
+        'allow_private_hosts' => env('SMTP_ALLOW_PRIVATE_HOSTS', false),
+    ],
+
+    // Swagger UI and the OpenAPI JSON. Disabled by default in production.
+    'api_docs' => [
+        'enabled' => env('API_DOCS_ENABLED', env('APP_ENV', 'production') !== 'production'),
     ],
 ];

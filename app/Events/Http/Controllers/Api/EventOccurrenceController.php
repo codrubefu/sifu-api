@@ -2,6 +2,7 @@
 
 namespace App\Events\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Events\Http\Requests\CancelEventOccurrenceRequest;
 use App\Events\Http\Resources\EventOccurrenceResource;
 use App\Events\Models\Event;
@@ -54,7 +55,7 @@ class EventOccurrenceController extends Controller
             ->when($request->filled('date_from'), fn ($query) => $query->whereDate('occurrence_date', '>=', $request->date('date_from')->toDateString()))
             ->when($request->filled('date_to'), fn ($query) => $query->whereDate('occurrence_date', '<=', $request->date('date_to')->toDateString()))
             ->orderBy('start_datetime')
-            ->paginate($request->integer('per_page', 200));
+            ->paginate(Pagination::perPage($request, 200, 500));
 
         return EventOccurrenceResource::collection($occurrences);
     }
@@ -95,7 +96,7 @@ class EventOccurrenceController extends Controller
             ->when($request->filled('date_from'), fn ($query) => $query->whereDate('occurrence_date', '>=', $request->date('date_from')->toDateString()))
             ->when($request->filled('date_to'), fn ($query) => $query->whereDate('occurrence_date', '<=', $request->date('date_to')->toDateString()))
             ->orderBy('start_datetime')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return EventOccurrenceResource::collection($occurrences);
     }

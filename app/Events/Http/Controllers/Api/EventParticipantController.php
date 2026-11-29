@@ -2,6 +2,7 @@
 
 namespace App\Events\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Events\Http\Requests\AddEventParticipantRequest;
 use App\Events\Http\Requests\BulkAddEventParticipantsRequest;
 use App\Events\Http\Requests\UpdateEventParticipantRequest;
@@ -59,7 +60,7 @@ class EventParticipantController extends Controller
     )]
     public function index(EventOccurrence $occurrence): AnonymousResourceCollection
     {
-        $participants = $occurrence->participants()->orderBy('last_name')->orderBy('first_name')->paginate(request()->integer('per_page', 15));
+        $participants = $occurrence->participants()->orderBy('last_name')->orderBy('first_name')->paginate(Pagination::perPage(default: 15));
         $this->loadPayments($participants->getCollection());
 
         return EventParticipantResource::collection($participants);
@@ -127,7 +128,7 @@ class EventParticipantController extends Controller
             })
             ->orderBy('last_name')
             ->orderBy('first_name')
-            ->paginate($request->integer('per_page', 15))
+            ->paginate(Pagination::perPage($request, 15))
             ->through(function (User $user) use ($event): EventEligibleParticipantResource {
                 $verdict = $event === null
                     ? ['eligible' => true, 'missing_service_groups' => []]

@@ -3,7 +3,9 @@
 namespace App\Users\Services;
 
 use App\Users\Models\Organization;
+use App\Users\Support\SmtpHostGuard;
 use Illuminate\Mail\Mailable;
+use Illuminate\Support\Facades\Log;
 
 class OrganizationMailerService
 {
@@ -25,6 +27,15 @@ class OrganizationMailerService
         $settings = $organization->smtpSetting;
 
         if (! $settings || ! $settings->active || blank($settings->host) || blank($settings->from_address)) {
+            return null;
+        }
+
+        // Re-checked at send time (DNS may have changed since the settings were saved).
+        if (! SmtpHostGuard::isAllowed($settings->host) || ! in_array((int) $settings->port, SmtpHostGuard::ALLOWED_PORTS, true)) {
+            Log::warning('Organization SMTP settings rejected: host or port not allowed; using system mailer.', [
+                'organization_id' => $organization->id,
+            ]);
+
             return null;
         }
 

@@ -28,6 +28,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 #[Fillable(['user_code', 'first_name', 'last_name', 'phone', 'active', 'email', 'password', 'organization_id', 'notification_consents', 'push_token', 'parent_user_id'])]
 #[Hidden(['password', 'remember_token'])]
@@ -179,6 +181,27 @@ class User extends Authenticatable
         return $this->groups()
             ->whereHas('rights', fn ($query) => $query->whereIn('name', $rights))
             ->exists();
+    }
+
+    /**
+     * Effective right names of the user (union of the rights of all their groups),
+     * excluding rights disabled for the user's organization.
+     *
+     * @return Collection<int, string>
+     */
+    public function rightNames(): Collection
+    {
+        $names = Right::query()
+            ->whereHas('groups', fn ($query) => $query->whereIn(
+                'groups.id',
+                DB::table('group_user')->where('user_id', $this->getKey())->select('group_id')
+            ))
+            ->pluck('name')
+            ->unique()
+            ->values()
+            ->all();
+
+        return collect(app(OrganizationAccessService::class)->availableRightNames($names, $this->organization_id))->values();
     }
 
     private function hasExplicitRights(): bool

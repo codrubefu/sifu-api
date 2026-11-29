@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Route;
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
 Route::post('/password/forgot', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:login');
 Route::post('/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:login');
-Route::get('/organizations/slug/{slug}', [OrganizationController::class, 'showBySlug']);
+Route::get('/organizations/slug/{slug}', [OrganizationController::class, 'showBySlug'])->middleware('throttle:expensive');
 Route::get('/organizations/by-url', [OrganizationController::class, 'showByUrl'])->middleware('throttle:expensive');
 
 Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): void {
@@ -37,15 +37,15 @@ Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): vo
     Route::get('/me/documents/{document}/download', [MeController::class, 'downloadDocument'])->middleware('module:user-documents');
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me/privacy/data', [GdprController::class, 'access']);
-    Route::post('/me/privacy/exports', [GdprController::class, 'export']);
-    Route::patch('/me/privacy/rectification', [GdprController::class, 'rectify']);
+    Route::post('/me/privacy/exports', [GdprController::class, 'export'])->middleware('throttle:expensive');
+    Route::patch('/me/privacy/rectification', [GdprController::class, 'rectify'])->middleware('throttle:expensive');
     Route::post('/me/privacy/consents', [GdprController::class, 'consent']);
     Route::post('/me/privacy/erasure-requests', [GdprController::class, 'requestErasure']);
     Route::get('/privacy/exports/{export}', [GdprController::class, 'exportStatus']);
     Route::get('/privacy/exports/{export}/download', [GdprController::class, 'download'])->name('gdpr.exports.download');
 
     Route::get('/users/{user}/privacy/data', [GdprController::class, 'access'])->middleware('right:gdpr.export');
-    Route::post('/users/{user}/privacy/exports', [GdprController::class, 'export'])->middleware('right:gdpr.export');
+    Route::post('/users/{user}/privacy/exports', [GdprController::class, 'export'])->middleware(['right:gdpr.export', 'throttle:expensive']);
     Route::patch('/users/{user}/privacy/rectification', [GdprController::class, 'rectify'])->middleware('right:gdpr.process');
     Route::post('/users/{user}/privacy/consents', [GdprController::class, 'consent'])->middleware('right:gdpr.process');
     Route::post('/users/{user}/privacy/erasure-requests', [GdprController::class, 'requestErasure'])->middleware('right:gdpr.process');

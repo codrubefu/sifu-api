@@ -2,6 +2,7 @@
 
 namespace App\Users\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Users\Http\Controllers\Controller;
 use App\Users\Http\Requests\StoreLocationRequest;
 use App\Users\Http\Requests\UpdateLocationRequest;
@@ -33,7 +34,7 @@ class LocationController extends Controller
                 });
             })
             ->orderBy('name', 'asc')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return LocationResource::collection($locations);
     }

@@ -2,6 +2,7 @@
 
 namespace App\Users\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\CustomFields\Http\Resources\CustomFieldValueResource;
 use App\CustomFields\Services\CustomFieldDefinitionService;
 use App\CustomFields\Services\CustomFieldValueService;
@@ -106,7 +107,7 @@ class MeController extends Controller
             ->eventOccurrences()
             ->with('event.serviceRequirements.service')
             ->orderByDesc('start_datetime')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return EventOccurrenceResource::collection($occurrences);
     }
@@ -116,7 +117,7 @@ class MeController extends Controller
         $services = $this->resolveSubject($request)
             ->services()
             ->orderByDesc('service_user.created_at')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return ServiceResource::collection($services);
     }
@@ -126,7 +127,7 @@ class MeController extends Controller
         $subject = $this->resolveSubject($request);
 
         return UserGradeResource::collection(
-            $subject->userGrades()->with('grade')->latest('obtained_at')->latest('id')->paginate($request->integer('per_page', 15))
+            $subject->userGrades()->with('grade')->latest('obtained_at')->latest('id')->paginate(Pagination::perPage($request, 15))
         );
     }
 
@@ -140,7 +141,7 @@ class MeController extends Controller
             ->where('organization_id', $subject->organization_id)
             ->where('status', '!=', UserDocument::STATUS_DELETED)
             ->latest()
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return UserDocumentResource::collection($documents);
     }

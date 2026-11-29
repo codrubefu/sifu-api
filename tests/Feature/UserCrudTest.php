@@ -246,10 +246,11 @@ class UserCrudTest extends TestCase
 
     public function test_user_with_manage_right_can_create_user_with_groups(): void
     {
-        [, $token] = $this->authenticatedUserWithRights(['users.manage']);
+        [$actor, $token] = $this->authenticatedUserWithRights(['users.manage']);
         $group = Group::query()->create([
             'name' => 'staff',
             'label' => 'Staff',
+            'organization_id' => $actor->organization_id,
         ]);
 
         $this->withHeader('Authorization', "Bearer {$token}")

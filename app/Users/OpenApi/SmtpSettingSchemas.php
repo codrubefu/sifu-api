@@ -10,8 +10,8 @@ use OpenApi\Attributes as OA;
     properties: [
         new OA\Property(property: 'id', type: 'integer', example: 1),
         new OA\Property(property: 'organization_id', type: 'integer', example: 1),
-        new OA\Property(property: 'host', type: 'string', example: 'smtp.mailtrap.io'),
-        new OA\Property(property: 'port', type: 'integer', example: 587),
+        new OA\Property(property: 'host', description: 'Public SMTP host only: localhost, private, loopback, link-local or reserved IPs (literal or resolved) are rejected with 422.', type: 'string', example: 'smtp.mailtrap.io'),
+        new OA\Property(property: 'port', type: 'integer', enum: [25, 465, 587, 2525], example: 587),
         new OA\Property(property: 'username', type: 'string', nullable: true, example: 'organization-mailer'),
         new OA\Property(property: 'has_password', type: 'boolean', example: true),
         new OA\Property(property: 'encryption', type: 'string', nullable: true, enum: ['tls', 'ssl'], example: 'tls'),

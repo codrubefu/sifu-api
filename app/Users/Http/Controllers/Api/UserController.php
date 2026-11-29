@@ -2,6 +2,7 @@
 
 namespace App\Users\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Events\Http\Resources\EventOccurrenceResource;
 use App\Events\Support\InstructorScope;
 use App\Notifications\Events\NotificationRequested;
@@ -31,6 +32,9 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use App\Users\Support\PrivilegeGuard;
+use App\Users\Mail\EmailChangedMail;
+
 
 class UserController extends Controller
 {
@@ -68,7 +72,7 @@ class UserController extends Controller
                 $query->where('user_code', 'like', "%{$search}%");
             })
             ->orderBy('user_code', 'asc')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return UserResource::collection($users);
     }
@@ -111,7 +115,7 @@ class UserController extends Controller
             })
             ->tap(fn ($query) => $this->applyListFilters($query, $request))
             ->tap(fn ($query) => $this->applyListSort($query, $request->validated('sort', 'name')))
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return UserResource::collection($users);
     }
@@ -248,7 +252,7 @@ class UserController extends Controller
             $user->eventOccurrences()
                 ->with(['event.category', 'event.serviceRequirements.service'])
                 ->orderByDesc('start_datetime')
-                ->paginate($request->integer('per_page', 15))
+                ->paginate(Pagination::perPage($request, 15))
         );
     }
 
@@ -269,6 +273,8 @@ class UserController extends Controller
         if (array_key_exists('password', $data) && blank($data['password'])) {
             unset($data['password']);
         }
+
+        $previousEmail = $user->email;
 
         DB::transaction(function () use ($user, $data, $groupIds, $locationIds, $hasServiceAssignments, $serviceAssignments): void {
             $user->update($data);
@@ -293,6 +299,10 @@ class UserController extends Controller
                 });
             }
         });
+
+        if (filled($previousEmail) && mb_strtolower((string) $previousEmail) !== mb_strtolower((string) $user->email)) {
+            Mail::to($previousEmail)->queue(new EmailChangedMail($user, $previousEmail, (string) $user->email));
+        }
 
         return new UserResource($this->loadUserForResponse($user, $request->user()?->organization_id, true));
     }
@@ -327,6 +337,8 @@ class UserController extends Controller
                 'message' => 'You cannot delete your own user account.',
             ], 422);
         }
+
+        abort_if(PrivilegeGuard::targetExceedsActor($request->user(), $user), 403, 'You cannot delete a user with higher privileges than yours.');
 
         if ($error = $this->organizationAccess->deleteBlockedByManyToManyResponse(
             $user,

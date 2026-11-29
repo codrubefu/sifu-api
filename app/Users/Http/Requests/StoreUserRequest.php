@@ -3,7 +3,10 @@
 namespace App\Users\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use App\Users\Models\User;
+use App\Users\Support\PrivilegeGuard;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 use App\Users\Support\OrganizationScopedExistsRule;
 use App\Users\Support\PasswordPolicy;
 
@@ -49,7 +52,7 @@ class StoreUserRequest extends FormRequest
             'notification_consents.*' => ['boolean'],
             'push_token' => ['nullable', 'string', 'max:2048'],
             'group_ids' => ['sometimes', 'array'],
-            'group_ids.*' => ['integer', OrganizationScopedExistsRule::make('groups', 'id', $this->user()?->organization_id)],
+            'group_ids.*' => ['integer', OrganizationScopedExistsRule::makeOwnedOnly('groups', 'id', $this->user()?->organization_id)],
             'location_ids' => ['sometimes', 'array'],
             'location_ids.*' => ['integer', OrganizationScopedExistsRule::make('locations', 'id', $this->user()?->organization_id)],
             'service_ids' => ['sometimes', 'array'],
@@ -58,5 +61,20 @@ class StoreUserRequest extends FormRequest
             'services.*.id' => ['required_with:services', 'integer', OrganizationScopedExistsRule::make('services', 'id', $this->user()?->organization_id)],
             'services.*.start_date' => ['sometimes', 'date'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $actor = $this->user();
+
+            if (! $actor instanceof User) {
+                return;
+            }
+
+            if ($this->has('group_ids') && ! PrivilegeGuard::canGrantGroups($actor, (array) $this->input('group_ids', []))) {
+                $validator->errors()->add('group_ids', 'You cannot grant rights you do not hold.');
+            }
+        });
     }
 }

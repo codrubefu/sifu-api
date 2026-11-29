@@ -30,11 +30,8 @@ class GroupCrudTest extends TestCase
 
     public function test_user_with_manage_right_can_create_group_with_rights(): void
     {
-        [, $token] = $this->authenticatedUserWithRights(['groups.manage']);
-        $right = Right::query()->create([
-            'name' => 'users.view',
-            'label' => 'View users',
-        ]);
+        [, $token] = $this->authenticatedUserWithRights(['groups.manage', 'users.view']);
+        $right = Right::query()->where('name', 'users.view')->firstOrFail();
 
         $this->withHeader('Authorization', "Bearer {$token}")
             ->postJson('/api/groups', [
@@ -53,8 +50,9 @@ class GroupCrudTest extends TestCase
 
     public function test_user_with_manage_right_can_update_group(): void
     {
-        [, $token] = $this->authenticatedUserWithRights(['groups.manage']);
+        [$actor, $token] = $this->authenticatedUserWithRights(['groups.manage']);
         $group = Group::query()->create([
+            'organization_id' => $actor->organization_id,
             'name' => 'staff',
             'label' => 'Staff',
         ]);
@@ -69,8 +67,9 @@ class GroupCrudTest extends TestCase
 
     public function test_user_with_manage_right_can_delete_empty_group(): void
     {
-        [, $token] = $this->authenticatedUserWithRights(['groups.manage']);
+        [$actor, $token] = $this->authenticatedUserWithRights(['groups.manage']);
         $group = Group::query()->create([
+            'organization_id' => $actor->organization_id,
             'name' => 'temporary',
             'label' => 'Temporary',
         ]);

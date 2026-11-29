@@ -26,4 +26,16 @@ class OrganizationScopedExistsRule
             fn ($query) => $query->where('organization_id', $organizationId)->orWhereNull('organization_id')
         );
     }
+
+    /**
+     * Same tenant boundary, but rejects shared/global rows (NULL organization_id).
+     * Use it where selecting a global row would grant something (e.g. groups,
+     * which carry rights).
+     */
+    public static function makeOwnedOnly(string $table, string $column, ?int $organizationId): Exists
+    {
+        return Rule::exists($table, $column)->where(
+            fn ($query) => $query->where('organization_id', $organizationId)
+        );
+    }
 }

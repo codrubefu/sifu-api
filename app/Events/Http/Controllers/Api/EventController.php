@@ -2,6 +2,7 @@
 
 namespace App\Events\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Events\Http\Requests\StoreEventRequest;
 use App\Events\Http\Requests\UpdateEventRequest;
 use App\Events\Http\Resources\EventResource;
@@ -69,7 +70,7 @@ class EventController extends Controller
             ->when($request->filled('requires_payment'), fn ($query) => $query->where('requires_payment', $request->boolean('requires_payment')))
             ->when($request->string('search')->isNotEmpty(), fn ($query) => $query->where('title', 'like', '%'.$request->string('search')->toString().'%'))
             ->orderBy($sort, $direction)
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return EventResource::collection($events);
     }

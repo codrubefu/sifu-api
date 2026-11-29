@@ -2,6 +2,7 @@
 
 namespace App\Reporting\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Reporting\Http\Requests\StoreSegmentRequest;
 use App\Reporting\Models\Segment;
 use App\Reporting\Services\SegmentService;
@@ -41,7 +42,7 @@ class SegmentController extends Controller
     public function members(Request $request, Segment $segment, SegmentService $segments): JsonResponse
     {
         $this->owned($request, $segment);
-        $members = $segments->members($segment)->paginate($request->integer('per_page', 15));
+        $members = $segments->members($segment)->paginate(Pagination::perPage($request, 15));
         return response()->json($members);
     }
 

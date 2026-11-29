@@ -2,6 +2,7 @@
 
 namespace App\Users\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Users\Http\Controllers\Controller;
 use App\Users\Http\Requests\AssignGradeRequest;
 use App\Users\Http\Requests\StoreGradeRequest;
@@ -38,7 +39,7 @@ class GradeController extends Controller
             ->orderByRaw('position is null')
             ->orderBy('position')
             ->orderBy('name')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return GradeResource::collection($grades);
     }
@@ -92,14 +93,14 @@ class GradeController extends Controller
             })
             ->orderBy('last_name')
             ->orderBy('first_name')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return UserResource::collection($users);
     }
 
     public function candidates(Request $request, Grade $grade): JsonResponse
     {
-        $page = $this->exams->candidates($grade, $request->user(), $request->string('search')->toString(), $request->integer('per_page', 50));
+        $page = $this->exams->candidates($grade, $request->user(), $request->string('search')->toString(), Pagination::perPage($request, 50));
 
         return response()->json([
             'data' => $page->getCollection()->map(fn (User $member): array => [

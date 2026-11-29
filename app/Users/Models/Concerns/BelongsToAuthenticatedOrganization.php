@@ -11,6 +11,11 @@ trait BelongsToAuthenticatedOrganization
 {
     protected static function bootBelongsToAuthenticatedOrganization(): void
     {
+        // Shared/global rows (NULL organization_id) are visible to every tenant,
+        // so a tenant user must never be able to change or delete them.
+        static::updating(fn (Model $model) => static::guardSharedRow($model));
+        static::deleting(fn (Model $model) => static::guardSharedRow($model));
+
         static::addGlobalScope('authenticated_organization', function (Builder $builder): void {
             $authenticatedUser = Auth::user();
 
@@ -29,5 +34,18 @@ trait BelongsToAuthenticatedOrganization
                     ->orWhereNull($model->qualifyColumn('organization_id'));
             });
         });
+    }
+
+    protected static function guardSharedRow(Model $model): void
+    {
+        $authenticatedUser = Auth::user();
+
+        if (! $authenticatedUser instanceof User || $authenticatedUser->organization_id === null) {
+            return;
+        }
+
+        if ($model->exists && $model->getOriginal('organization_id') === null) {
+            abort(403, 'Shared resource is read-only.');
+        }
     }
 }

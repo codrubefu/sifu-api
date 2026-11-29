@@ -2,6 +2,7 @@
 
 namespace App\Events\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Events\Http\Requests\StoreEventCategoryRequest;
 use App\Events\Http\Requests\UpdateEventCategoryRequest;
 use App\Events\Http\Resources\EventCategoryResource;
@@ -42,7 +43,7 @@ class EventCategoryController extends Controller
             })
             ->when($request->filled('is_active'), fn ($query) => $query->where('is_active', $request->boolean('is_active')))
             ->orderBy('name')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return EventCategoryResource::collection($categories);
     }

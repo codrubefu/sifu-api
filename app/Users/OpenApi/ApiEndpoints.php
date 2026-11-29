@@ -26,7 +26,7 @@ class ApiEndpoints
         responses: [
             new OA\Response(response: 200, description: 'Bearer token issued.'),
             new OA\Response(response: 401, description: 'Invalid credentials.'),
-            new OA\Response(response: 429, description: 'Login rate limit exceeded for this IP, organization and declared identity.'),
+            new OA\Response(response: 429, description: 'Login rate limit exceeded (per IP + organization + identity per minute, or per account per hour).'),
         ],
     )]
     public function login(): void
@@ -48,7 +48,7 @@ class ApiEndpoints
         responses: [
             new OA\Response(
                 response: 200,
-                description: 'Organization found.',
+                description: 'Organization found. Public data only (no banking/fiscal data or document counters). Rate limited (expensive limiter).',
                 content: new OA\JsonContent(
                     properties: [
                         new OA\Property(
@@ -58,21 +58,6 @@ class ApiEndpoints
                                 new OA\Property(property: 'slug', type: 'string', example: 'acme'),
                                 new OA\Property(property: 'url', type: 'string', nullable: true, description: 'Frontend URL for this organization; used to build links sent by e-mail.', example: 'https://acme.example.com'),
                                 new OA\Property(property: 'name', type: 'string', example: 'Acme SRL'),
-                                new OA\Property(property: 'address', type: 'string', nullable: true, example: 'Str. Exemplu 1, Bucuresti'),
-                                new OA\Property(property: 'email', type: 'string', nullable: true, example: 'office@acme.test'),
-                                new OA\Property(property: 'phone', type: 'string', nullable: true, example: '+40740111222'),
-                                new OA\Property(property: 'web', type: 'string', nullable: true, example: 'https://acme.test'),
-                                new OA\Property(property: 'cui', type: 'string', nullable: true, example: 'RO12345678'),
-                                new OA\Property(property: 'nr_reg_com', type: 'string', nullable: true, example: 'J40/1234/2026'),
-                                new OA\Property(property: 'capital', type: 'string', nullable: true, example: '200 RON'),
-                                new OA\Property(property: 'cont', type: 'string', nullable: true, example: 'RO49AAAA1B31007593840000'),
-                                new OA\Property(property: 'bank', type: 'string', nullable: true, example: 'Banca Exemplu'),
-                                new OA\Property(property: 'receipt_code', type: 'string', example: 'CH'),
-                                new OA\Property(property: 'receipt_number', type: 'integer', example: 0),
-                                new OA\Property(property: 'invoice_code', type: 'string', example: 'INV'),
-                                new OA\Property(property: 'invoice_number', type: 'integer', example: 0),
-                                new OA\Property(property: 'bill_code', type: 'string', example: 'BILL'),
-                                new OA\Property(property: 'bill_number', type: 'integer', example: 0),
                             ],
                             type: 'object',
                         ),
@@ -81,6 +66,7 @@ class ApiEndpoints
                 ),
             ),
             new OA\Response(response: 404, description: 'Organization not found.'),
+            new OA\Response(response: 429, description: 'Too many requests.'),
         ],
     )]
     public function organizationBySlug(): void
@@ -103,7 +89,7 @@ class ApiEndpoints
         responses: [
             new OA\Response(
                 response: 200,
-                description: 'Organization found.',
+                description: 'Organization found. Public data only (no banking/fiscal data or document counters). Rate limited (expensive limiter).',
                 content: new OA\JsonContent(
                     properties: [
                         new OA\Property(
@@ -113,21 +99,6 @@ class ApiEndpoints
                                 new OA\Property(property: 'slug', type: 'string', example: 'acme'),
                                 new OA\Property(property: 'url', type: 'string', nullable: true, description: 'Frontend URL for this organization; used to build links sent by e-mail.', example: 'https://acme.example.com'),
                                 new OA\Property(property: 'name', type: 'string', example: 'Acme SRL'),
-                                new OA\Property(property: 'address', type: 'string', nullable: true, example: 'Str. Exemplu 1, Bucuresti'),
-                                new OA\Property(property: 'email', type: 'string', nullable: true, example: 'office@acme.test'),
-                                new OA\Property(property: 'phone', type: 'string', nullable: true, example: '+40740111222'),
-                                new OA\Property(property: 'web', type: 'string', nullable: true, example: 'https://acme.test'),
-                                new OA\Property(property: 'cui', type: 'string', nullable: true, example: 'RO12345678'),
-                                new OA\Property(property: 'nr_reg_com', type: 'string', nullable: true, example: 'J40/1234/2026'),
-                                new OA\Property(property: 'capital', type: 'string', nullable: true, example: '200 RON'),
-                                new OA\Property(property: 'cont', type: 'string', nullable: true, example: 'RO49AAAA1B31007593840000'),
-                                new OA\Property(property: 'bank', type: 'string', nullable: true, example: 'Banca Exemplu'),
-                                new OA\Property(property: 'receipt_code', type: 'string', example: 'CH'),
-                                new OA\Property(property: 'receipt_number', type: 'integer', example: 0),
-                                new OA\Property(property: 'invoice_code', type: 'string', example: 'INV'),
-                                new OA\Property(property: 'invoice_number', type: 'integer', example: 0),
-                                new OA\Property(property: 'bill_code', type: 'string', example: 'BILL'),
-                                new OA\Property(property: 'bill_number', type: 'integer', example: 0),
                             ],
                             type: 'object',
                         ),
@@ -409,6 +380,7 @@ class ApiEndpoints
     #[OA\Post(
         path: '/groups',
         summary: 'Create a user group',
+        description: 'Privilege guard: `right_ids` may only contain rights the actor holds (422).',
         security: [['bearerAuth' => []]],
         tags: ['Groups'],
         requestBody: new OA\RequestBody(
@@ -465,6 +437,7 @@ class ApiEndpoints
     #[OA\Patch(
         path: '/groups/{group}',
         summary: 'Update a user group',
+        description: 'Privilege guard: `right_ids` may only contain rights the actor holds; a group carrying rights the actor lacks cannot be modified (422 on `group`). Shared groups (organization_id NULL) are read-only (403).',
         security: [['bearerAuth' => []]],
         tags: ['Groups'],
         parameters: [
@@ -498,6 +471,7 @@ class ApiEndpoints
     #[OA\Put(
         path: '/groups/{group}',
         summary: 'Replace a user group',
+        description: 'Privilege guard: `right_ids` may only contain rights the actor holds; a group carrying rights the actor lacks cannot be modified (422 on `group`). Shared groups (organization_id NULL) are read-only (403).',
         security: [['bearerAuth' => []]],
         tags: ['Groups'],
         parameters: [
@@ -531,6 +505,7 @@ class ApiEndpoints
     #[OA\Delete(
         path: '/groups/{group}',
         summary: 'Delete a user group',
+        description: 'Returns 403 when the group carries rights the actor lacks, or when the group is shared (organization_id NULL).',
         security: [['bearerAuth' => []]],
         tags: ['Groups'],
         parameters: [
@@ -1145,6 +1120,7 @@ class ApiEndpoints
     #[OA\Patch(
         path: '/users/{user}',
         summary: 'Update a user',
+        description: 'Privilege guard: `group_ids` may only contain organization-owned groups whose rights the actor holds; an actor cannot change their own groups; a target user holding rights the actor lacks cannot be modified (422 on `user`). Password policy is the administrator one when the target holds users.manage/groups.manage.',
         security: [['bearerAuth' => []]],
         tags: ['Users'],
         parameters: [
@@ -1210,6 +1186,7 @@ class ApiEndpoints
     #[OA\Put(
         path: '/users/{user}',
         summary: 'Replace a user',
+        description: 'Privilege guard: `group_ids` may only contain organization-owned groups whose rights the actor holds; an actor cannot change their own groups; a target user holding rights the actor lacks cannot be modified (422 on `user`). Password policy is the administrator one when the target holds users.manage/groups.manage.',
         security: [['bearerAuth' => []]],
         tags: ['Users'],
         parameters: [
@@ -1243,6 +1220,7 @@ class ApiEndpoints
     #[OA\Delete(
         path: '/users/{user}',
         summary: 'Execute the GDPR retention and erasure workflow for a user',
+        description: 'Returns 403 when the target holds rights the actor lacks.',
         security: [['bearerAuth' => []]],
         tags: ['Users'],
         parameters: [
@@ -1276,9 +1254,10 @@ class ApiEndpoints
     {
     }
 
-    #[OA\Patch(path: '/me/privacy/rectification', summary: 'Rectify own profile data', security: [['bearerAuth' => []]], tags: ['GDPR'], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/GdprRectificationRequest')), responses: [
-        new OA\Response(response: 200, description: 'Profile rectified.'),
-        new OA\Response(response: 422, description: 'Validation failed.'),
+    #[OA\Patch(path: '/me/privacy/rectification', summary: 'Rectify own profile data', description: 'Changing `email` requires `current_password`. The previous address receives a change notice. Rate limited (expensive limiter).', security: [['bearerAuth' => []]], tags: ['GDPR'], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/GdprRectificationRequest')), responses: [
+        new OA\Response(response: 200, description: 'Profile rectified. Returns only profile fields (id, user_code, first_name, last_name, phone, email, active, created_at, updated_at).'),
+        new OA\Response(response: 422, description: 'Validation failed (including missing or wrong `current_password` on e-mail change).'),
+        new OA\Response(response: 429, description: 'Too many requests.'),
     ])]
     public function gdprSelfRectification(): void
     {
@@ -1327,7 +1306,7 @@ class ApiEndpoints
     {
     }
 
-    #[OA\Patch(path: '/users/{user}/privacy/rectification', summary: 'Administratively rectify user data (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'user', required: true, schema: new OA\Schema(type: 'integer'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/GdprRectificationRequest')), responses: [new OA\Response(response: 200, description: 'Profile rectified.'), new OA\Response(response: 403, description: 'Missing gdpr.process right.'), new OA\Response(response: 422, description: 'Validation failed.')])]
+    #[OA\Patch(path: '/users/{user}/privacy/rectification', summary: 'Administratively rectify user data (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'user', required: true, schema: new OA\Schema(type: 'integer'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/GdprRectificationRequest')), responses: [new OA\Response(response: 200, description: 'Profile rectified. Returns only profile fields. A changed e-mail triggers a notice to the previous address.'), new OA\Response(response: 403, description: 'Missing gdpr.process right, or the user holds rights the operator lacks.'), new OA\Response(response: 422, description: 'Validation failed.')])]
     public function gdprAdminRectification(): void
     {
     }

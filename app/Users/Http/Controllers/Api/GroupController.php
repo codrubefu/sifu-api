@@ -2,12 +2,14 @@
 
 namespace App\Users\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Users\Http\Controllers\Controller;
 use App\Users\Http\Requests\StoreGroupRequest;
 use App\Users\Http\Requests\UpdateGroupRequest;
 use App\Users\Http\Resources\GroupResource;
 use App\Users\Models\Group;
 use App\Users\Services\OrganizationAccessService;
+use App\Users\Support\PrivilegeGuard;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -38,7 +40,7 @@ class GroupController extends Controller
                 });
             })
             ->orderBy('name')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return GroupResource::collection($groups);
     }
@@ -83,8 +85,10 @@ class GroupController extends Controller
         return new GroupResource($this->loadGroupForResponse($group, $request->user()?->organization_id));
     }
 
-    public function destroy(Group $group): JsonResponse
+    public function destroy(Request $request, Group $group): JsonResponse
     {
+        abort_if(PrivilegeGuard::groupExceedsActor($request->user(), $group), 403, 'You cannot delete a group that carries rights you do not hold.');
+
         if ($error = $this->organizationAccess->deleteBlockedByManyToManyResponse($group, ['users', 'rights', 'articles'])) {
             return response()->json($error, 422);
         }

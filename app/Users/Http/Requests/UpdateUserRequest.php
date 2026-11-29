@@ -3,8 +3,12 @@
 namespace App\Users\Http\Requests;
 
 use App\Users\Support\OrganizationScopedExistsRule;
+use App\Users\Support\PasswordPolicy;
 use Illuminate\Foundation\Http\FormRequest;
+use App\Users\Models\User;
+use App\Users\Support\PrivilegeGuard;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 class UpdateUserRequest extends FormRequest
 {
@@ -57,12 +61,12 @@ class UpdateUserRequest extends FormRequest
                     }
                 },
             ],
-            'password' => ['sometimes', 'nullable', 'string', 'min:8'],
+            'password' => ['sometimes', 'nullable', 'string', PasswordPolicy::for($this->passwordPolicyType($user))],
             'notification_consents' => ['sometimes', 'array:sms,mail,push'],
             'notification_consents.*' => ['boolean'],
             'push_token' => ['nullable', 'string', 'max:2048'],
             'group_ids' => ['sometimes', 'array'],
-            'group_ids.*' => ['integer', OrganizationScopedExistsRule::make('groups', 'id', $this->user()?->organization_id)],
+            'group_ids.*' => ['integer', OrganizationScopedExistsRule::makeOwnedOnly('groups', 'id', $this->user()?->organization_id)],
             'location_ids' => ['sometimes', 'array'],
             'location_ids.*' => ['integer', OrganizationScopedExistsRule::make('locations', 'id', $this->user()?->organization_id)],
             'service_ids' => ['sometimes', 'array'],
@@ -71,5 +75,52 @@ class UpdateUserRequest extends FormRequest
             'services.*.id' => ['required_with:services', 'integer', OrganizationScopedExistsRule::make('services', 'id', $this->user()?->organization_id)],
             'services.*.start_date' => ['sometimes', 'date'],
         ];
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $validator->after(function (Validator $validator): void {
+            $actor = $this->user();
+
+            if (! $actor instanceof User) {
+                return;
+            }
+
+            $target = $this->route('user');
+
+            if ($target instanceof User) {
+                if (PrivilegeGuard::targetExceedsActor($actor, $target)) {
+                    $validator->errors()->add('user', 'You cannot modify a user with higher privileges than yours.');
+
+                    return;
+                }
+
+                if ($target->is($actor) && $this->has('group_ids')) {
+                    $requested = collect((array) $this->input('group_ids', []))->map(fn ($id): int => (int) $id)->unique()->sort()->values();
+                    $current = $target->groups()->pluck('groups.id')->map(fn ($id): int => (int) $id)->sort()->values();
+
+                    if ($requested->all() !== $current->all()) {
+                        $validator->errors()->add('group_ids', 'You cannot change your own groups.');
+
+                        return;
+                    }
+                }
+            }
+
+            if ($this->has('group_ids') && ! PrivilegeGuard::canGrantGroups($actor, (array) $this->input('group_ids', []))) {
+                $validator->errors()->add('group_ids', 'You cannot grant rights you do not hold.');
+            }
+        });
+    }
+
+    private function passwordPolicyType(mixed $target): string
+    {
+        if ($this->is('api/administrators*')) {
+            return 'administrator';
+        }
+
+        return $target instanceof User && $target->hasAnyRight(['users.manage', 'groups.manage'])
+            ? 'administrator'
+            : 'operator';
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Users\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Users\Http\Controllers\Controller;
 use App\Users\Http\Requests\StoreLocationGroupRequest;
 use App\Users\Http\Requests\UpdateLocationGroupRequest;
@@ -26,7 +27,7 @@ class LocationGroupController extends Controller
                 });
             })
             ->orderBy('name', 'asc')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return LocationGroupResource::collection($locationGroups);
     }

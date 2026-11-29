@@ -496,6 +496,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'last_name', type: 'string', example: 'Popescu'),
         new OA\Property(property: 'phone', description: 'Unique within the organization when present.', type: 'string', nullable: true, example: '+40722111222'),
         new OA\Property(property: 'email', type: 'string', format: 'email', example: 'maria@example.com'),
+        new OA\Property(property: 'current_password', description: 'Self-service only (`/me/privacy/rectification`): required when `email` changes; wrong or missing answers 422.', type: 'string', format: 'password'),
     ],
     type: 'object',
 )]

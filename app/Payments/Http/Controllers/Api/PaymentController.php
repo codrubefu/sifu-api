@@ -2,6 +2,7 @@
 
 namespace App\Payments\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Payments\Http\Requests\AttachPaymentModelRequest;
 use App\Payments\Http\Requests\StorePaymentRequest;
 use App\Payments\Http\Resources\PaymentResource;
@@ -28,7 +29,7 @@ class PaymentController extends Controller
             ->with(['admin'])
             ->where('organization_id', $request->user()->organization_id)
             ->latest('paid_at')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return PaymentResource::collection($payments);
     }

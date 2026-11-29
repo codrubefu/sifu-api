@@ -2,6 +2,7 @@
 
 namespace App\Service\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Payments\Models\Payment;
 use App\Service\Http\Requests\StoreServiceRequest;
 use App\Service\Http\Requests\UpdateServiceRequest;
@@ -46,7 +47,7 @@ class ServiceController extends Controller
             })
             ->when($request->filled('is_active'), fn ($query) => $query->where('is_active', $request->boolean('is_active')))
             ->orderBy('name')
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return ServiceResource::collection($services);
     }

@@ -71,7 +71,8 @@ Flow:
 
 Security behavior:
 
-- `POST /api/login` has a dedicated configurable per-minute limiter keyed by IP, organization, and a hash of the declared email.
+- `POST /api/login` has a dedicated configurable per-minute limiter keyed by IP, organization, and a hash of the declared email, plus a per-account limiter independent of IP (`RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR`, default 20/hour, key `organization_id + email`), so rotating IPs does not allow brute force. The same `login` limiter covers `/password/forgot` and `/password/reset`. (Security audit 2026-11-29.)
+- Login always runs exactly one `Hash::check` (against a cached dummy hash when the account does not exist or has no password), so response time does not reveal whether an account exists.
 - Successful and failed attempts are logged with outcome, user ID when known, organization, IP, and a hash of the declared identity. Passwords and bearer tokens are never logged.
 - Tokens receive `expires_at` from `BEARER_TOKEN_EXPIRATION_MINUTES`; expired tokens and tokens belonging to inactive users are rejected.
 - Changing a password or changing `active` to false deletes every bearer session for that user. Incident-response code can explicitly call `BearerTokenService::revokeAll()`.
@@ -87,7 +88,13 @@ Security behavior:
 - Production requirements for HTTPS-only ingress, secure cookies, secret management and branch access through VPN are mandatory and documented in `docs/deployment-security.md`.
 - Relevant implementation files are `AppServiceProvider`, `SecurityHeaders`, `bootstrap/app.php`, `routes/payment.php`, and `routes/reporting.php`; no new database table is introduced by these controls.
 
-The project also supports `GET /api/organizations/slug/{slug}` and `GET /api/organizations/by-url?url=...` to resolve organization details before login — the former by slug, the latter by the full frontend origin the request came from (case-insensitive, tolerant of a trailing slash, matched via `LOWER()` comparisons against both the trailing-slash and no-trailing-slash forms so it stays portable between SQLite tests and MySQL). `by-url` is throttled with the `expensive` limiter since the frontend calls it on every unauthenticated page load; `slug` is not throttled.
+The project also supports `GET /api/organizations/slug/{slug}` and `GET /api/organizations/by-url?url=...` to resolve organization details before login — the former by slug, the latter by the full frontend origin the request came from (case-insensitive, tolerant of a trailing slash, matched via `LOWER()` comparisons against both the trailing-slash and no-trailing-slash forms so it stays portable between SQLite tests and MySQL). Both lookups are throttled with the `expensive` limiter and return only `PublicOrganizationResource` (`id`, `slug`, `url`, `name`): banking/fiscal data (`cont`, `bank`, `cui`, `capital`, address) and the receipt/invoice/bill counters are never exposed without authentication (security audit 2026-11-29).
+
+Other abuse controls (security audit 2026-11-29):
+
+- `per_page` is bounded on every list endpoint by `App\Users\Support\Pagination::perPage()` (min 1, max 100; `GET /event-occurrences` keeps its default 200 with a max of 500 for calendar views). A larger value is silently capped (`meta.per_page` shows the applied value).
+- `POST /api/me/privacy/exports`, `POST /api/users/{user}/privacy/exports` and `PATCH /api/me/privacy/rectification` use the `expensive` limiter.
+- Swagger UI / OpenAPI JSON (`l5-swagger` routes) pass through `RestrictApiDocs`: they answer `404` unless `security.api_docs.enabled` (`API_DOCS_ENABLED`, default on outside `APP_ENV=production`, off in production).
 
 ### Authorization
 
@@ -129,6 +136,9 @@ Behavior:
 - Because of that, Form Request `exists` validation for a foreign key into one of those models must accept both the authenticated organization's own rows and shared/global (`NULL`-organization) rows — otherwise a value that was legitimately offered by a list endpoint (e.g. a shared `Location`/`Group`) would be rejected as invalid when submitted back. `App\Users\Support\OrganizationScopedExistsRule::make($table, $column, $organizationId)` is the shared helper for this (used by Events, Articles, Campaigns, and Users Form Requests); it never allows another organization's non-null rows, only adds the `NULL`-organization case.
 - Never validate an id from the request with a plain `exists:table,id` rule on a tenant-owned table: it ignores global scopes, and pivot writes (`sync()`/`attach()`) then link rows across organizations (security fix F-04, 2026-11-27). The location `user_ids`/`location_group_id`, service `user_ids`, and user `location_ids`/`service_ids`/`services.*.id` rules now use `OrganizationScopedExistsRule`, so another organization's ids answer `422`. Remaining plain `exists` rules are either global tables (rights, organizations, plans) or ids re-resolved through scoped models; `tests/Feature/CrossTenantRelationValidationTest.php` fails on any new unscoped rule outside that allowlist.
 - Some internal jobs use `withoutGlobalScopes()` when they intentionally need cross-scope lookup.
+- Shared/global rows are **read-only for tenants** (security audit 2026-11-29): the trait registers `updating`/`deleting` model events that abort with `403 Shared resource is read-only.` when an authenticated user with an organization tries to change or delete a row whose original `organization_id` is `NULL`. Console/queue code (no authenticated user) and users without an organization are not affected. Query-builder mass updates bypass model events and must not target shared rows.
+- Groups carry rights, so `group_ids` in user create/update use `OrganizationScopedExistsRule::makeOwnedOnly()`: only the organization's own groups are accepted, shared/global groups answer `422`.
+- To check production for shared rows: `SELECT 'groups' t, id, name FROM groups WHERE organization_id IS NULL UNION ALL SELECT 'locations', id, name FROM locations WHERE organization_id IS NULL UNION ALL SELECT 'services', id, name FROM services WHERE organization_id IS NULL;` (they come from `db:seed`; `CreateOrganizationAdmin` creates per-organization groups).
 
 ## Functional Modules
 
@@ -213,7 +223,13 @@ Functional behavior:
 - Disabled rights come from **modules disabled per organization** (see „Module (zone) dezactivate per organizație”). That switch has the highest priority: it overrides every right a group grants.
 - The rights catalogue is **read-only through the API**: only `GET /api/rights` and `GET /api/rights/{right}` exist (right `rights.view`). There are no create/update/delete routes; `POST`/`PUT`/`PATCH`/`DELETE` answer `405`. The catalogue is maintained in code (`database/seeders/ApplicationRights.php` and the module rights seeders).
 - Reason (security fix F-02, 2026-11-27): because rights are shared by every organization and checked by name, a tenant admin able to rename/create/delete rights could change authorization in every other organization (e.g. swapping the names `reports.view` ↔ `users.manage`). The former `rights.manage` right was removed from `ApplicationRights` (so `CreateOrganizationAdmin` no longer grants it) and migration `2026_11_27_000001_revoke_rights_manage_right.php` detaches it from every group and deletes it. The migration's `down()` intentionally does not restore it.
-- The administrator password policy (`PasswordPolicy::for('administrator')`) is now selected by `users.manage` only.
+- The administrator password policy (`PasswordPolicy::for('administrator')`) applies on `POST|PATCH /api/administrators*` and, on user update through any route, when the target user holds `users.manage` or `groups.manage`; otherwise the operator policy applies (previously update only checked `min:8`).
+- **Privilege escalation guard** (`App\Users\Support\PrivilegeGuard`, `User::rightNames()`; security audit 2026-11-29). Effective rights = rights of the user's groups minus rights disabled for the organization; `profile.view` is a baseline every actor holds.
+  - User create/update (`/users`, `/clients`, `/administrators`): `group_ids` may only contain groups whose rights the actor holds → otherwise `422` on `group_ids`.
+  - User update / delete and admin GDPR rectification of a user who holds rights the actor lacks → `422` on `user` (update) or `403` (delete, `PATCH /users/{user}/privacy/rectification`). This blocks taking over an administrator through `password`/`email`/`active`.
+  - An actor cannot change their own groups (`group_ids` different from the current set → `422`; sending the unchanged set is accepted).
+  - Group create/update: `right_ids` may only contain rights the actor holds → `422`. Updating or deleting a group that currently carries rights the actor lacks → `422` on `group` (update) / `403` (delete).
+  - Tests: `tests/Feature/PrivilegeEscalationTest.php`.
 
 ### Locations and Location Groups
 
@@ -807,7 +823,7 @@ Endpoint-uri self-service, disponibile oricărui utilizator autentificat:
 
 - `GET /api/me/privacy/data` întoarce profilul propriu și istoricul consimțămintelor;
 - `POST /api/me/privacy/exports` creează o cerere și pune în coadă exportul propriu;
-- `PATCH /api/me/privacy/rectification` rectifică numele, telefonul sau e-mailul propriu;
+- `PATCH /api/me/privacy/rectification` rectifică numele, telefonul sau e-mailul propriu; schimbarea e-mailului (valoare diferită de cea curentă, case-insensitive) cere `current_password` corect, altfel `422` pe `current_password`;
 - `POST /api/me/privacy/consents` adaugă un eveniment de acord sau retragere;
 - `POST /api/me/privacy/erasure-requests` înregistrează o cerere de ștergere;
 - `GET /api/privacy/exports/{export}` întoarce statusul și, pentru un export gata și neexpirat, linkul temporar semnat;
@@ -818,6 +834,9 @@ Endpoint-uri administrative:
 - `GET /api/users/{user}/privacy/data` și `POST /api/users/{user}/privacy/exports` cer dreptul `gdpr.export`;
 - `PATCH /api/users/{user}/privacy/rectification`, `POST /api/users/{user}/privacy/consents`, `POST /api/users/{user}/privacy/erasure-requests` și `POST /api/privacy/requests/{gdprRequest}/process` cer dreptul `gdpr.process`;
 - toate verifică explicit că utilizatorul, cererea sau exportul aparține organizației operatorului; accesul cross-tenant răspunde cu 404.
+- rectificarea administrativă a unui utilizator cu drepturi pe care operatorul nu le are răspunde `403` (vezi „Privilege escalation guard”).
+
+Răspunsul rectificării conține doar profilul (`id`, `user_code`, `first_name`, `last_name`, `phone`, `email`, `active`, `created_at`, `updated_at`), nu modelul brut (fără `push_token`, `notification_consents`). La orice schimbare de e-mail — prin rectificare GDPR sau prin `PATCH /api/users|clients|administrators/{user}` — se pune în coadă `App\Users\Mail\EmailChangedMail` către adresa **veche**, ca titularul să afle de o posibilă preluare a contului (audit de securitate 2026-11-29; teste în `tests/Feature/SecurityHardeningTest.php`).
 
 `GeneratePersonalDataExport` procesează asincron exportul și scrie JSON-ul în storage-ul privat, sub `gdpr/{organization_id}/{export_id}.json`. Interogarea persoanei folosește simultan `organization_id` și `user_id`, iar plățile sunt filtrate din nou după organizație. Exportul nu include `provider_payload` sau actorul intern al consimțământului. După generare, `gdpr_exports` primește statusul `ready`, calea și o expirare la 24 de ore. Jobul nu trimite notificări, SMS-uri, nu creează plăți și nu modifică înregistrări financiare.
 
@@ -879,6 +898,8 @@ CRUD complet, tip „singleton" (o singură înregistrare per organizație, făr
 - `POST /api/smtp-settings` — creează setările (drept `smtp_settings.manage`); `422` dacă organizația are deja o configurație (folosește update în loc).
 - `PUT`/`PATCH /api/smtp-settings` — actualizează (drept `smtp_settings.manage`); un `password` gol/omis păstrează parola existentă, nu o șterge.
 - `DELETE /api/smtp-settings` — șterge configurația (drept `smtp_settings.manage`); organizația revine automat la mailerul implicit al sistemului.
+
+Validare anti-SSRF (audit de securitate 2026-11-29, `App\Users\Support\SmtpHostGuard`): `host` nu poate fi `localhost`/`*.local`/`*.internal` și nici un IP (literal sau rezolvat prin DNS, A și AAAA) privat, loopback, link-local sau rezervat → `422` pe `host`; `port` doar `25`, `465`, `587`, `2525` → `422` pe `port`. Verificarea se reface în `OrganizationMailerService::mailerNameFor()` la momentul trimiterii (protecție la DNS rebinding); dacă eșuează, se loghează un warning și se folosește mailerul sistemului. `SMTP_ALLOW_PRIVATE_HOSTS=true` dezactivează verificarea, doar pentru dezvoltare locală.
 
 Câmpuri: `host`, `port`, `username`, `password` (criptat în DB cu cast Eloquent `encrypted`, niciodată expus în JSON — resursa expune doar `has_password`, un boolean), `encryption` (`tls`/`ssl`/`null`), `from_address`, `from_name`, `active`. Modelul folosește `organization_id` unic (o singură configurație per organizație) și moștenește scoping-ul standard prin `BelongsToAuthenticatedOrganization`/`SetsOrganizationFromAuthenticatedUser`, deci accesul e izolat per tenant ca la restul resurselor organization-scoped.
 

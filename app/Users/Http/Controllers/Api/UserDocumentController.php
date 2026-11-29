@@ -2,6 +2,7 @@
 
 namespace App\Users\Http\Controllers\Api;
 
+use App\Users\Support\Pagination;
 use App\Users\Http\Controllers\Controller;
 use App\Users\Http\Requests\StoreUserDocumentRequest;
 use App\Users\Http\Requests\UpdateUserDocumentRequest;
@@ -38,7 +39,7 @@ class UserDocumentController extends Controller
             ->where('organization_id', $request->user()->organization_id)
             ->where('status', '!=', UserDocument::STATUS_DELETED)
             ->latest()
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(Pagination::perPage($request, 15));
 
         return UserDocumentResource::collection($documents);
     }

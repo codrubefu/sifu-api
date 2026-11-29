@@ -46,8 +46,13 @@ class AppServiceProvider extends ServiceProvider
     {
         Event::listen(NotificationRequested::class, QueueNotificationDeliveries::class);
 
-        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(config('security.rate_limits.login_per_minute'))
-            ->by($this->rateLimitKey($request, (string) $request->input('email'))));
+        RateLimiter::for('login', fn (Request $request) => [
+            Limit::perMinute(config('security.rate_limits.login_per_minute'))
+                ->by($this->rateLimitKey($request, (string) $request->input('email'))),
+            // Per-account cap independent of IP, so rotating IPs does not allow brute force.
+            Limit::perHour(config('security.rate_limits.login_per_account_per_hour'))
+                ->by('account|'.$request->input('organization_id').'|'.mb_strtolower((string) $request->input('email'))),
+        ]);
         RateLimiter::for('callbacks', fn (Request $request) => Limit::perMinute(config('security.rate_limits.callbacks_per_minute'))
             ->by($this->rateLimitKey($request, (string) ($request->header('X-Provider-Id') ?: $request->input('external_reference')))));
         RateLimiter::for('expensive', fn (Request $request) => Limit::perMinute(config('security.rate_limits.expensive_per_minute'))

@@ -266,9 +266,12 @@ class ServiceCrudTest extends TestCase
             ->assertHeader('Content-Type', 'application/xml');
     }
 
+    private ?int $actorOrganizationId = null;
+
     private function serviceData(array $overrides = []): array
     {
         return array_merge([
+            'organization_id' => $this->actorOrganizationId,
             'name' => 'Enterprise',
             'description' => 'Enterprise service',
             'price' => 99.99,
@@ -300,6 +303,7 @@ class ServiceCrudTest extends TestCase
         }
 
         $user->groups()->attach($group);
+        $this->actorOrganizationId = $user->organization_id;
 
         $token = $this->postJson('/api/login', [
             'email' => $user->email,

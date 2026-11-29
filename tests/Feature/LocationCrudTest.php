@@ -65,8 +65,9 @@ class LocationCrudTest extends TestCase
 
     public function test_user_with_manage_right_can_update_location(): void
     {
-        [, $token] = $this->authenticatedUserWithRights(['locations.manage']);
+        [$actor, $token] = $this->authenticatedUserWithRights(['locations.manage']);
         $location = Location::query()->create([
+            'organization_id' => $actor->organization_id,
             'name' => 'Warehouse',
             'description' => 'Storage location',
         ]);
@@ -81,8 +82,9 @@ class LocationCrudTest extends TestCase
 
     public function test_user_with_manage_right_can_delete_location(): void
     {
-        [, $token] = $this->authenticatedUserWithRights(['locations.manage']);
+        [$actor, $token] = $this->authenticatedUserWithRights(['locations.manage']);
         $location = Location::query()->create([
+            'organization_id' => $actor->organization_id,
             'name' => 'Warehouse',
         ]);
 
