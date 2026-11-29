@@ -10,3 +10,14 @@ These controls are mandatory for every production deployment:
 * **Authentication:** configure bearer lifetime and the distinct login/callback/expensive endpoint limits using the documented environment variables. Configure operator and administrator password policy values to the beneficiary's approved baseline; non-zero `*_UNCOMPROMISED_THRESHOLD` values enable compromised-password rejection.
 
 After changing a password or suspending a user, all bearer sessions are revoked automatically. During a security incident, the response workflow must call `BearerTokenService::revokeAll($user)`, rotate affected secrets and preserve sanitized authentication logs.
+
+## Queue and scheduler
+
+Account mail (forgot password, account created), campaigns, exports and notifications are queued (`QUEUE_CONNECTION=database`) and are only sent while a worker processes the `jobs` table. Every deployment needs the scheduler cron:
+
+```
+* * * * * cd /path/to/sifu-api && php artisan schedule:run >> /dev/null 2>&1
+```
+
+* **Supervised worker available (VPS/Docker):** run `php artisan queue:work` permanently (supervisor/systemd) and keep `QUEUE_WORK_VIA_SCHEDULER=false`.
+* **Shared hosting (no long-running processes):** set `QUEUE_WORK_VIA_SCHEDULER=true`. Each minute the scheduler starts `queue:work --stop-when-empty --max-time=50`, which drains the queue and exits (no overlap). Queued mail goes out within about one minute.

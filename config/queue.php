@@ -16,6 +16,14 @@ return [
     'default' => env('QUEUE_CONNECTION', 'database'),
 
     /*
+    | Shared hosting without a long-running `queue:work` process: when true,
+    | the scheduler (`schedule:run` from cron, every minute) starts a short
+    | worker that drains the queue and exits. Leave false where a supervised
+    | worker already runs.
+    */
+    'work_via_scheduler' => (bool) env('QUEUE_WORK_VIA_SCHEDULER', false),
+
+    /*
     |--------------------------------------------------------------------------
     | Queue Connections
     |--------------------------------------------------------------------------

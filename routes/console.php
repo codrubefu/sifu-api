@@ -36,3 +36,12 @@ Schedule::job(new TransitionArticlePublicationStatus)
     ->name('articles.transition-publication-status')
     ->everyMinute()
     ->withoutOverlapping();
+
+// Shared hosting: drain the queue from cron instead of a permanent worker.
+// Kept last so the other every-minute tasks run before the worker starts.
+if (config('queue.work_via_scheduler')) {
+    Schedule::command('queue:work --stop-when-empty --max-time=50 --tries=3 --sleep=1')
+        ->name('queue.work-via-scheduler')
+        ->everyMinute()
+        ->withoutOverlapping(2);
+}
