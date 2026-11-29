@@ -3,6 +3,7 @@
 namespace App\Notifications\Services;
 
 use App\Notifications\Mail\EmailContext;
+use App\Notifications\Mail\EmailFormatter;
 use App\Notifications\Models\NotificationDelivery;
 use App\Notifications\Models\PushDevice;
 use App\Payments\Models\Payment;
@@ -40,7 +41,7 @@ class NotificationSender
     {
         // Template keys contain dots (e.g. occurrence.cancelled), so they cannot be read with config() dot notation.
         $template = (string) (config('notifications.templates', [])[$delivery->template] ?? $delivery->template);
-        foreach ($delivery->payload as $key => $value) {
+        foreach (EmailFormatter::formatValues((array) $delivery->payload) as $key => $value) {
             $template = str_replace(':'.$key, (string) $value, $template);
         }
 
@@ -77,7 +78,8 @@ class NotificationSender
             $payment = Payment::withoutGlobalScopes()->where('organization_id', $user->organization_id)->whereNotNull('receipt_number')->findOrFail($delivery->payload['payment_id']);
         }
 
-        Mail::mailer($mailerName ?? config('mail.default'))->raw($message, function ($mail) use ($user, $fromAddress, $fromName, $subject, $payment, $delivery): void {
+        $view = ['body' => $message, 'organization' => $user->organization, 'preheader' => $subject];
+        Mail::mailer($mailerName ?? config('mail.default'))->send(['html' => 'emails.template', 'text' => 'emails.template-text'], $view, function ($mail) use ($user, $fromAddress, $fromName, $subject, $payment, $delivery): void {
             $mail->to($user->email)->subject($subject);
             EmailContext::tag($mail->getSymfonyMessage(), $user->organization_id, $user->id, $delivery->template, 'notification-delivery:'.$delivery->id);
             if ($payment) {

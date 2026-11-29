@@ -79,7 +79,14 @@ class PasswordSetupMail extends Mailable implements ShouldQueue
 
         if ($this->isNewAccount) {
             $content = app(EmailTemplateService::class)->render($this->user, 'account.created', ['setup_url' => $this->link]);
-            $mail->subject($content['subject'])->view('emails.template', ['body' => $content['body']]);
+            $mail->subject($content['subject'])
+                ->view('emails.template', [
+                    'body' => $content['body'],
+                    'organization' => $this->user->organization,
+                    'actionUrl' => $this->link,
+                    'actionLabel' => 'Setează-ți parola',
+                ])
+                ->text('emails.template-text', ['body' => $content['body'], 'organization' => $this->user->organization]);
         }
 
         if ($this->user->organization) {

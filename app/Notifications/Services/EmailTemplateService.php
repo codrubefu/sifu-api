@@ -2,6 +2,7 @@
 
 namespace App\Notifications\Services;
 
+use App\Notifications\Mail\EmailFormatter;
 use App\Notifications\Models\EmailTemplate;
 use App\Users\Models\User;
 
@@ -23,7 +24,7 @@ class EmailTemplateService
     {
         $template = EmailTemplate::withoutGlobalScopes()->where('organization_id', $user->organization_id)->where('type', $type)->first();
         $content = $template ? $template->only(['subject', 'body']) : self::DEFAULTS[$type];
-        $values = array_merge($values, ['first_name' => $user->first_name, 'last_name' => $user->last_name, 'organization' => $user->organization?->name]);
+        $values = array_merge(EmailFormatter::formatValues($values), ['first_name' => $user->first_name, 'last_name' => $user->last_name, 'organization' => $user->organization?->name]);
         $replacements = [];
         foreach (self::VARIABLES[$type] as $key) {
             $replacements['{{'.$key.'}}'] = (string) ($values[$key] ?? '');

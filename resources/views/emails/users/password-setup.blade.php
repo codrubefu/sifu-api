@@ -1,30 +1,22 @@
-<!DOCTYPE html>
-<html lang="ro">
-<head>
-    <meta charset="utf-8">
-</head>
-<body style="font-family: Arial, sans-serif; color: #1f2933; line-height: 1.5;">
-    <p>Bună, {{ $user->first_name }},</p>
+@extends('emails.layouts.base', ['organization' => $user->organization])
+
+@section('content')
+    <h1 style="margin:0 0 16px;color:#183441;font-size:20px;font-weight:600;">Bună, {{ $user->first_name }}!</h1>
 
     @if($isNewAccount)
-        <p>Contul tău a fost creat. Pentru a-l putea folosi, trebuie să îți setezi o parolă accesând linkul de mai jos:</p>
+        <p style="margin:0 0 16px;">Contul tău a fost creat. Pentru a-l putea folosi, trebuie să îți setezi o parolă accesând linkul de mai jos:</p>
     @else
-        <p>Am primit o cerere de resetare a parolei pentru contul tău. Poți seta o parolă nouă accesând linkul de mai jos:</p>
+        <p style="margin:0 0 16px;">Am primit o cerere de resetare a parolei pentru contul tău. Poți seta o parolă nouă accesând linkul de mai jos:</p>
     @endif
 
-    <p>
-        <a href="{{ $link }}" style="display:inline-block;padding:10px 18px;background:#2563eb;color:#ffffff;text-decoration:none;border-radius:4px;">
-            {{ $isNewAccount ? 'Setează-ți parola' : 'Resetează parola' }}
-        </a>
-    </p>
+    @include('emails.partials.button', ['url' => $link, 'label' => $isNewAccount ? 'Setează-ți parola' : 'Resetează parola'])
 
-    <p>Dacă butonul de mai sus nu funcționează, copiază acest link în browser:</p>
-    <p><a href="{{ $link }}">{{ $link }}</a></p>
+    <p style="margin:0 0 8px;font-size:13px;color:#607d8b;">Dacă butonul de mai sus nu funcționează, copiază acest link în browser:</p>
+    <p style="margin:0 0 16px;font-size:13px;word-break:break-all;"><a href="{{ $link }}" style="color:#237c68;">{{ $link }}</a></p>
 
     @unless($isNewAccount)
-        <p>Dacă nu ai solicitat această resetare, poți ignora acest email.</p>
+        <p style="margin:0 0 16px;">Dacă nu ai solicitat această resetare, poți ignora acest email.</p>
     @endunless
 
-    <p>Acest link este valabil o perioadă limitată de timp.</p>
-</body>
-</html>
+    <p style="margin:0;font-size:13px;color:#607d8b;">Acest link este valabil o perioadă limitată de timp.</p>
+@endsection

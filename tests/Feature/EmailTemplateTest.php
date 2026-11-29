@@ -84,6 +84,21 @@ class EmailTemplateTest extends TestCase
         $this->assertStringContainsString($payment->fresh()->receipt_number, $message->getSubject());
     }
 
+    public function test_notification_email_uses_branded_layout_and_formats_dates(): void
+    {
+        $user = User::factory()->create(['first_name' => 'Ana']);
+        $user->organization->update(['name' => 'Dojo Test', 'phone' => '0700000000']);
+        $delivery = NotificationDelivery::create(['user_id' => $user->id, 'event_type' => 'event.attached', 'event_key' => 'event.attached:test', 'template' => 'event.attached', 'channel' => 'mail', 'payload' => ['event' => 'Karate', 'starts_at' => '2026-09-14T10:00:00+00:00'], 'status' => 'pending']);
+        app(NotificationSender::class)->send($delivery);
+        $message = Mail::mailer('array')->getSymfonyTransport()->messages()->last()->getOriginalMessage();
+        $this->assertStringContainsString('14.09.2026, 10:00', $message->getHtmlBody());
+        $this->assertStringContainsString('14.09.2026, 10:00', $message->getTextBody());
+        $this->assertStringNotContainsString('2026-09-14T', $message->getHtmlBody());
+        $this->assertStringContainsString('Dojo Test', $message->getHtmlBody());
+        $this->assertStringContainsString('0700000000', $message->getHtmlBody());
+        $this->assertStringContainsString('#172f3b', $message->getHtmlBody());
+    }
+
     public function test_participant_notifications_only_follow_committed_registrations_and_mail_consent(): void
     {
         Queue::fake();
