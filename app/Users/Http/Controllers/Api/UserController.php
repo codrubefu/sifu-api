@@ -3,6 +3,7 @@
 namespace App\Users\Http\Controllers\Api;
 
 use App\Events\Http\Resources\EventOccurrenceResource;
+use App\Events\Support\InstructorScope;
 use App\Notifications\Events\NotificationRequested;
 use App\Service\Models\Service;
 use App\Service\Services\ServiceDocumentSequenceService;
@@ -24,6 +25,7 @@ use App\Users\Services\BusinessActivityLogger;
 use App\Users\Services\GdprErasureService;
 use App\Users\Services\OrganizationAccessService;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -37,6 +39,7 @@ class UserController extends Controller
         private readonly BusinessActivityLogger $activityLogger,
         private readonly GdprErasureService $gdprErasureService,
         private readonly ServiceDocumentSequenceService $documentSequences,
+        private readonly InstructorScope $instructorScope,
     ) {}
 
     public function index(ListUsersRequest $request): AnonymousResourceCollection
@@ -76,7 +79,7 @@ class UserController extends Controller
         ?string $onlyRight = null,
         ?string $exceptOnlyRight = null,
     ): AnonymousResourceCollection {
-        $users = User::query()
+        $users = $this->instructorScope->members(User::query(), $request->user())
             ->with($this->userRelationsForResponse($request->user()?->organization_id))
             ->when($hasGroups === true, fn ($query) => $query->has('groups'))
             ->when($hasGroups === false, fn ($query) => $query->doesntHave('groups'))
@@ -117,7 +120,7 @@ class UserController extends Controller
      * Optional list filters (all combined with AND). "Active service" uses the same
      * definition as User::activeServices(), see ServiceLifecycleService::constrainToEffectivelyActive().
      *
-     * @param  \Illuminate\Database\Eloquent\Builder<User>  $query
+     * @param  Builder<User>  $query
      */
     private function applyListFilters($query, ListUsersRequest $request): void
     {
@@ -176,7 +179,7 @@ class UserController extends Controller
     }
 
     /**
-     * @param  \Illuminate\Database\Eloquent\Builder<User>  $query
+     * @param  Builder<User>  $query
      */
     private function applyListSort($query, string $sort): void
     {
@@ -385,7 +388,7 @@ class UserController extends Controller
 
     private function abortIfUserIsNotVisible(User $user): void
     {
-        abort_unless(User::query()->whereKey($user->getKey())->exists(), 404);
+        abort_unless($this->instructorScope->members(User::query(), request()->user())->whereKey($user->getKey())->exists(), 404);
     }
 
     private function attachServiceAssignments(User $user, array $assignments, mixed $previousServices = []): void

@@ -38,12 +38,13 @@ class NotificationSender
 
     private function render(NotificationDelivery $delivery): string
     {
-        $template = (string) config("notifications.templates.{$delivery->template}", $delivery->template);
+        // Template keys contain dots (e.g. occurrence.cancelled), so they cannot be read with config() dot notation.
+        $template = (string) (config('notifications.templates', [])[$delivery->template] ?? $delivery->template);
         foreach ($delivery->payload as $key => $value) {
             $template = str_replace(':'.$key, (string) $value, $template);
         }
 
-        return $template;
+        return trim($template);
     }
 
     private function sms(?string $to, string $message): array

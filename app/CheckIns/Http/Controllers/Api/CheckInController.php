@@ -23,12 +23,14 @@ class CheckInController extends Controller
         path: '/check-ins/occurrences/current',
         summary: 'List current check-in occurrences',
         security: [['bearerAuth' => []]],
+        description: "Today's scheduled occurrences. With mine=true, only occurrences of events where the authenticated user is the instructor; without it, everything (front desk view).",
         tags: ['Check-ins'],
+        parameters: [new OA\QueryParameter(name: 'mine', required: false, schema: new OA\Schema(type: 'boolean'))],
         responses: [new OA\Response(response: 200, description: 'Current occurrences.')]
     )]
     public function currentOccurrences(Request $request): AnonymousResourceCollection
     {
-        return EventOccurrenceResource::collection($this->checkIns->currentOccurrences($request->user()));
+        return EventOccurrenceResource::collection($this->checkIns->currentOccurrences($request->user(), $request->boolean('mine')));
     }
 
     #[OA\Get(
@@ -45,7 +47,7 @@ class CheckInController extends Controller
 
         return response()->json([
             'success' => true,
-            'data' => $this->checkIns->recent($limit > 0 ? $limit : CheckInService::MAX_RECENT),
+            'data' => $this->checkIns->recent($limit > 0 ? $limit : CheckInService::MAX_RECENT, $request->user()),
         ]);
     }
 

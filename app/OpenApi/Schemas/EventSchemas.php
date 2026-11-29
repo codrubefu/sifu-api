@@ -84,7 +84,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'success', type: 'boolean', example: false),
         new OA\Property(property: 'message', type: 'string', example: 'User does not have the required active service.'),
         new OA\Property(property: 'data', nullable: true, example: null),
-        new OA\Property(property: 'errors', type: 'array', items: new OA\Items(), example: []),
+        new OA\Property(property: 'errors', type: 'array', items: new OA\Items, example: []),
         new OA\Property(property: 'reason', type: 'string', example: 'missing_required_service'),
         new OA\Property(property: 'missing_service_groups', type: 'array', items: new OA\Items(type: 'integer'), example: [1], description: 'Indices of the event service_groups the user does not satisfy. Empty when the event accepts any active service.'),
     ],
@@ -115,6 +115,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'start_datetime', type: 'string', format: 'date-time', example: '2026-06-01 10:00:00'),
         new OA\Property(property: 'end_datetime', type: 'string', format: 'date-time', example: '2026-06-01 11:00:00'),
         new OA\Property(property: 'status', type: 'string', enum: ['scheduled', 'cancelled', 'completed'], example: 'scheduled'),
+        new OA\Property(property: 'cancellation_reason', type: 'string', maxLength: 500, nullable: true, example: 'Sala închisă; ne vedem joi.'),
         new OA\Property(property: 'organization_id', type: 'integer', nullable: true, example: 1),
         new OA\Property(property: 'participant_status', type: 'string', nullable: true, enum: ['registered', 'attended', 'cancelled', 'no_show'], example: 'registered'),
         new OA\Property(property: 'registered_at', type: 'string', format: 'date-time', nullable: true),
@@ -324,6 +325,4 @@ use OpenApi\Attributes as OA;
     ],
     type: 'object',
 )]
-class EventSchemas
-{
-}
+class EventSchemas {}

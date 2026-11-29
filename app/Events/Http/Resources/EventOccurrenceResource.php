@@ -20,6 +20,7 @@ class EventOccurrenceResource extends JsonResource
             'start_datetime' => $this->start_datetime,
             'end_datetime' => $this->end_datetime,
             'status' => $this->status,
+            'cancellation_reason' => $this->cancellation_reason,
             'participant_status' => $this->when($this->pivot !== null, $this->pivot?->status),
             'registered_at' => $this->when($this->pivot !== null, $this->pivot?->registered_at),
             'notes' => $this->when($this->pivot !== null, $this->pivot?->notes),

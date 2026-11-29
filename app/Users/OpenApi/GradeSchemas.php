@@ -13,6 +13,9 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'name', type: 'string', example: 'Centura Neagra'),
         new OA\Property(property: 'description', type: 'string', nullable: true, example: 'Nivel avansat.'),
         new OA\Property(property: 'is_active', type: 'boolean', example: true),
+        new OA\Property(property: 'position', type: 'integer', nullable: true, example: 2, description: 'Order between grades; the previous grade is the one with the next lower position. Defaults to max+1 on create.'),
+        new OA\Property(property: 'min_months_in_previous_grade', type: 'integer', nullable: true, example: 6),
+        new OA\Property(property: 'min_attendances_since_previous_grade', type: 'integer', nullable: true, example: 40),
         new OA\Property(property: 'users_count', type: 'integer', example: 12),
     ],
     type: 'object',
@@ -31,6 +34,4 @@ use OpenApi\Attributes as OA;
     ],
     type: 'object',
 )]
-class GradeSchemas
-{
-}
+class GradeSchemas {}

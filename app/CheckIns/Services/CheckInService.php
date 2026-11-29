@@ -4,6 +4,7 @@ namespace App\CheckIns\Services;
 
 use App\Events\Models\EventOccurrence;
 use App\Events\Services\EventParticipantService;
+use App\Events\Support\InstructorScope;
 use App\Service\Services\ServiceLifecycleService;
 use App\Users\Models\AuditLog;
 use App\Users\Models\User;
@@ -17,6 +18,7 @@ class CheckInService
         private readonly EventParticipantService $participants,
         private readonly ServiceLifecycleService $serviceLifecycle,
         private readonly BusinessActivityLogger $activityLogger,
+        private readonly InstructorScope $instructorScope,
     ) {}
 
     public const MAX_CANDIDATES = 20;
@@ -151,11 +153,12 @@ class CheckInService
         return $result;
     }
 
-    public function currentOccurrences(User $actor): array
+    public function currentOccurrences(User $actor, bool $mine = false): array
     {
-        return EventOccurrence::query()
-            ->with(['event.category', 'event.serviceRequirements.service'])
+        return $this->instructorScope->occurrences(EventOccurrence::query(), $actor)
+            ->with(['event.category', 'event.serviceRequirements.service', 'event.instructor'])
             ->withCount('participants')
+            ->when($mine, fn ($query) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->forInstructor((int) $actor->id)))
             ->whereDate('occurrence_date', now()->toDateString())
             ->where('status', 'scheduled')
             ->orderBy('start_datetime')
@@ -170,13 +173,13 @@ class CheckInService
      *
      * @return array<int, array<string, mixed>>
      */
-    public function recent(int $limit = self::MAX_RECENT): array
+    public function recent(int $limit = self::MAX_RECENT, ?User $actor = null): array
     {
         $limit = max(1, min($limit, self::MAX_RECENT));
 
         $rows = User::query()
             ->join('event_occurrence_user as check_in', 'check_in.user_id', '=', 'users.id')
-            ->whereIn('check_in.event_occurrence_id', EventOccurrence::query()->select('id'))
+            ->whereIn('check_in.event_occurrence_id', $this->instructorScope->occurrences(EventOccurrence::query(), $actor)->select('id'))
             ->where('check_in.status', 'attended')
             ->orderByDesc('check_in.registered_at')
             ->orderByDesc('check_in.id')

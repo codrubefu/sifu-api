@@ -1,13 +1,14 @@
 <?php
 
 use App\Users\Http\Controllers\Api\AuthController;
-use App\Users\Http\Controllers\Api\GroupController;
 use App\Users\Http\Controllers\Api\GdprController;
 use App\Users\Http\Controllers\Api\GradeController;
+use App\Users\Http\Controllers\Api\GroupController;
 use App\Users\Http\Controllers\Api\LocationController;
 use App\Users\Http\Controllers\Api\LocationGroupController;
 use App\Users\Http\Controllers\Api\MeController;
 use App\Users\Http\Controllers\Api\OrganizationController;
+use App\Users\Http\Controllers\Api\OrganizationSubscriptionController;
 use App\Users\Http\Controllers\Api\PasswordResetController;
 use App\Users\Http\Controllers\Api\RightController;
 use App\Users\Http\Controllers\Api\SmtpSettingController;
@@ -22,8 +23,8 @@ Route::get('/organizations/slug/{slug}', [OrganizationController::class, 'showBy
 Route::get('/organizations/by-url', [OrganizationController::class, 'showByUrl'])->middleware('throttle:expensive');
 
 Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): void {
-    Route::get('/organization/subscription', [\App\Users\Http\Controllers\Api\OrganizationSubscriptionController::class, 'show'])->middleware('right:organization_subscription.view');
-    Route::post('/organization/subscription/check', [\App\Users\Http\Controllers\Api\OrganizationSubscriptionController::class, 'check'])->middleware('right:organization_subscription.view');
+    Route::get('/organization/subscription', [OrganizationSubscriptionController::class, 'show'])->middleware('right:organization_subscription.view');
+    Route::post('/organization/subscription/check', [OrganizationSubscriptionController::class, 'check'])->middleware('right:organization_subscription.view');
 
     Route::get('/me', [MeController::class, 'show']);
     Route::patch('/me/password', [MeController::class, 'updatePassword']);
@@ -85,6 +86,8 @@ Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): vo
     Route::get('/grades', [GradeController::class, 'index'])->middleware('right:grades.view');
     Route::post('/grades', [GradeController::class, 'store'])->middleware('right:grades.manage');
     Route::get('/grades/{grade}/users', [GradeController::class, 'users'])->middleware('right:grades.view');
+    Route::get('/grades/{grade}/candidates', [GradeController::class, 'candidates'])->middleware('right:grades.view,grades.manage');
+    Route::post('/grades/{grade}/assign', [GradeController::class, 'assign'])->middleware('right:grades.manage');
     Route::get('/grades/{grade}', [GradeController::class, 'show'])->middleware('right:grades.view');
     Route::put('/grades/{grade}', [GradeController::class, 'update'])->middleware('right:grades.manage');
     Route::patch('/grades/{grade}', [GradeController::class, 'update'])->middleware('right:grades.manage');

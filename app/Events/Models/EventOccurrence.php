@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 
-#[Fillable(['event_id', 'occurrence_date', 'start_datetime', 'end_datetime', 'status', 'organization_id'])]
+#[Fillable(['event_id', 'occurrence_date', 'start_datetime', 'end_datetime', 'status', 'cancellation_reason', 'organization_id'])]
 class EventOccurrence extends Model
 {
     use BelongsToAuthenticatedOrganization;

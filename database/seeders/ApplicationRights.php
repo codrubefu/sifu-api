@@ -39,6 +39,7 @@ class ApplicationRights
             ['name' => 'articles.manage', 'label' => 'Manage articles', 'description' => 'Manage all article actions.'],
             ['name' => 'events.view', 'label' => 'View events', 'description' => 'Read events and event occurrences.'],
             ['name' => 'events.manage', 'label' => 'Manage events', 'description' => 'Create, update, and delete events.'],
+            ['name' => 'events.scope_own', 'label' => 'Only own events', 'description' => 'Restrict events, occurrences, check-ins and member lists to events where the user is the instructor (ignored with events.manage).'],
             ['name' => 'event_participants.view', 'label' => 'View event participants', 'description' => 'Read event occurrence participants.'],
             ['name' => 'event_participants.manage', 'label' => 'Manage event participants', 'description' => 'Add and remove event occurrence participants.'],
             ['name' => 'checkins.manage', 'label' => 'Manage check-ins', 'description' => 'Search members and confirm reception check-ins.'],

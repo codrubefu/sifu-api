@@ -1,13 +1,14 @@
 <?php
 
-use App\Events\Http\Controllers\Api\EventController;
+use App\CheckIns\Http\Controllers\Api\CheckInController;
+use App\CheckIns\Http\Controllers\Api\OccurrenceAttendanceController;
 use App\Events\Http\Controllers\Api\EventCategoryController;
+use App\Events\Http\Controllers\Api\EventController;
 use App\Events\Http\Controllers\Api\EventOccurrenceController;
 use App\Events\Http\Controllers\Api\EventParticipantController;
-use App\CheckIns\Http\Controllers\Api\CheckInController;
 use Illuminate\Support\Facades\Route;
 
-Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): void {
+Route::middleware(['auth.bearer', 'organization.limits', 'instructor.scope'])->group(function (): void {
     Route::get('/event-categories', [EventCategoryController::class, 'index'])
         ->middleware('right:events.view,events.manage');
     Route::post('/event-categories', [EventCategoryController::class, 'store'])
@@ -68,5 +69,9 @@ Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): vo
     Route::post('/check-ins/search', [CheckInController::class, 'search'])
         ->middleware('right:event_participants.manage,checkins.manage');
     Route::post('/check-ins/confirm', [CheckInController::class, 'confirm'])
+        ->middleware('right:event_participants.manage,checkins.manage');
+    Route::get('/event-occurrences/{occurrence}/roster', [OccurrenceAttendanceController::class, 'roster'])
+        ->middleware('right:event_participants.manage,checkins.manage');
+    Route::post('/event-occurrences/{occurrence}/attendance', [OccurrenceAttendanceController::class, 'store'])
         ->middleware('right:event_participants.manage,checkins.manage');
 });

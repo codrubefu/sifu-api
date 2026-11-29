@@ -4,6 +4,7 @@ namespace Tests\Feature\Events;
 
 use App\Events\Models\Event;
 use App\Events\Models\EventOccurrence;
+use App\Notifications\Models\NotificationDelivery;
 use App\Users\Models\Group;
 use App\Users\Models\Organization;
 use App\Users\Models\Right;
@@ -49,6 +50,65 @@ class EventOccurrenceCancelTest extends TestCase
             'event_type' => 'occurrence.cancelled',
             'channel' => 'sms',
         ]);
+    }
+
+    public function test_cancel_stores_reason_and_includes_date_time_reason_in_notification(): void
+    {
+        Queue::fake();
+
+        [$admin, $token] = $this->authenticatedUserWithRights(['events.manage']);
+        $participant = User::factory()->create([
+            'organization_id' => $admin->organization_id,
+            'phone' => '0712345678',
+            'notification_consents' => ['sms' => true, 'mail' => false, 'push' => false],
+        ]);
+        $event = Event::query()->create($this->eventData($admin->organization_id));
+        $occurrence = $this->occurrence($event, $admin->organization_id);
+        $occurrence->participants()->attach($participant->id, ['status' => 'registered', 'registered_at' => now()]);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->patchJson("/api/event-occurrences/{$occurrence->id}/cancel", ['reason' => '  Sala închisă; ne vedem joi.  '])
+            ->assertOk()
+            ->assertJsonPath('data.cancellation_reason', 'Sala închisă; ne vedem joi.');
+
+        $this->assertDatabaseHas('event_occurrences', ['id' => $occurrence->id, 'cancellation_reason' => 'Sala închisă; ne vedem joi.']);
+
+        $delivery = NotificationDelivery::query()->where('user_id', $participant->id)->firstOrFail();
+        $this->assertSame([
+            'event' => 'Eveniment test',
+            'date' => '10.06.2026',
+            'time' => '10:00',
+            'reason' => 'Sala închisă; ne vedem joi.',
+        ], $delivery->payload);
+        $this->assertStringStartsWith("occurrence.cancelled:{$occurrence->id}:", $delivery->event_key);
+    }
+
+    public function test_cancel_without_reason_keeps_reason_null(): void
+    {
+        Queue::fake();
+
+        [$admin, $token] = $this->authenticatedUserWithRights(['events.manage']);
+        $event = Event::query()->create($this->eventData($admin->organization_id));
+        $occurrence = $this->occurrence($event, $admin->organization_id);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->patchJson("/api/event-occurrences/{$occurrence->id}/cancel", ['reason' => '   '])
+            ->assertOk()
+            ->assertJsonPath('data.cancellation_reason', null);
+    }
+
+    public function test_cancel_reason_is_limited_to_500_characters(): void
+    {
+        [$admin, $token] = $this->authenticatedUserWithRights(['events.manage']);
+        $event = Event::query()->create($this->eventData($admin->organization_id));
+        $occurrence = $this->occurrence($event, $admin->organization_id);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->patchJson("/api/event-occurrences/{$occurrence->id}/cancel", ['reason' => str_repeat('a', 501)])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('reason');
+
+        $this->assertDatabaseHas('event_occurrences', ['id' => $occurrence->id, 'status' => 'scheduled']);
     }
 
     public function test_cancelling_occurrence_requires_manage_right(): void

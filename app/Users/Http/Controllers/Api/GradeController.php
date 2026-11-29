@@ -3,6 +3,7 @@
 namespace App\Users\Http\Controllers\Api;
 
 use App\Users\Http\Controllers\Controller;
+use App\Users\Http\Requests\AssignGradeRequest;
 use App\Users\Http\Requests\StoreGradeRequest;
 use App\Users\Http\Requests\StoreUserGradeRequest;
 use App\Users\Http\Requests\UpdateGradeRequest;
@@ -13,14 +14,16 @@ use App\Users\Http\Resources\UserResource;
 use App\Users\Models\Grade;
 use App\Users\Models\User;
 use App\Users\Models\UserGrade;
+use App\Users\Services\GradeExamService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
-use Illuminate\Support\Facades\DB;
 
 class GradeController extends Controller
 {
+    public function __construct(private readonly GradeExamService $exams) {}
+
     public function index(Request $request): AnonymousResourceCollection
     {
         $grades = Grade::query()
@@ -32,6 +35,8 @@ class GradeController extends Controller
                 $query->where(fn (Builder $query) => $query->where('name', 'like', "%{$search}%")->orWhere('description', 'like', "%{$search}%"));
             })
             ->when($request->filled('is_active'), fn (Builder $query) => $query->where('is_active', $request->boolean('is_active')))
+            ->orderByRaw('position is null')
+            ->orderBy('position')
             ->orderBy('name')
             ->paginate($request->integer('per_page', 15));
 
@@ -40,7 +45,9 @@ class GradeController extends Controller
 
     public function store(StoreGradeRequest $request): JsonResponse
     {
-        $grade = Grade::query()->create($request->validated());
+        $data = $request->validated();
+        $data['position'] ??= $this->exams->nextPosition();
+        $grade = Grade::query()->create($data);
 
         return (new GradeResource($grade->loadCount('users')))->response()->setStatusCode(201);
     }
@@ -66,22 +73,8 @@ class GradeController extends Controller
 
     public function users(Request $request, Grade $grade): AnonymousResourceCollection
     {
-        $activeGradeIds = UserGrade::query()
+        $activeGradeIds = $this->exams->currentGradeRows()
             ->select('user_grades.user_id')
-            ->whereNull('user_grades.deleted_at')
-            ->whereNotExists(function ($query): void {
-                $query->select(DB::raw(1))
-                    ->from('user_grades as newer_user_grades')
-                    ->whereColumn('newer_user_grades.user_id', 'user_grades.user_id')
-                    ->whereNull('newer_user_grades.deleted_at')
-                    ->where(function ($query): void {
-                        $query->whereColumn('newer_user_grades.obtained_at', '>', 'user_grades.obtained_at')
-                            ->orWhere(function ($query): void {
-                                $query->whereColumn('newer_user_grades.obtained_at', 'user_grades.obtained_at')
-                                    ->whereColumn('newer_user_grades.id', '>', 'user_grades.id');
-                            });
-                    });
-            })
             ->where('user_grades.grade_id', $grade->id);
 
         $users = User::query()
@@ -102,6 +95,35 @@ class GradeController extends Controller
             ->paginate($request->integer('per_page', 15));
 
         return UserResource::collection($users);
+    }
+
+    public function candidates(Request $request, Grade $grade): JsonResponse
+    {
+        $page = $this->exams->candidates($grade, $request->user(), $request->string('search')->toString(), $request->integer('per_page', 50));
+
+        return response()->json([
+            'data' => $page->getCollection()->map(fn (User $member): array => [
+                'id' => $member->id,
+                'first_name' => $member->first_name,
+                'last_name' => $member->last_name,
+                'user_code' => $member->user_code,
+                'email' => $member->email,
+            ] + $member->getAttribute('exam'))->values(),
+            'meta' => [
+                'current_page' => $page->currentPage(),
+                'last_page' => $page->lastPage(),
+                'per_page' => $page->perPage(),
+                'total' => $page->total(),
+            ],
+        ]);
+    }
+
+    public function assign(AssignGradeRequest $request, Grade $grade): JsonResponse
+    {
+        $data = $request->validated();
+        $created = $this->exams->assign($grade, array_map('intval', $data['user_ids']), $data['obtained_at'], $data['description'] ?? null, $request->user());
+
+        return UserGradeResource::collection($created)->response()->setStatusCode(201);
     }
 
     public function userIndex(User $user): AnonymousResourceCollection

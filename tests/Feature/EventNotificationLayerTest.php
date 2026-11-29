@@ -6,6 +6,7 @@ use App\Notifications\Events\NotificationRequested;
 use App\Notifications\Jobs\SendNotificationDelivery;
 use App\Notifications\Models\NotificationDelivery;
 use App\Notifications\Services\NotificationSender;
+use App\Sms\Services\SmsPortalService;
 use App\Users\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
@@ -54,5 +55,31 @@ class EventNotificationLayerTest extends TestCase
         $this->assertDatabaseHas('notification_attempts', ['notification_delivery_id' => $delivery->id, 'attempt' => 1, 'status' => 'failed', 'error' => 'temporary outage']);
         $this->assertDatabaseHas('notification_attempts', ['notification_delivery_id' => $delivery->id, 'attempt' => 2, 'status' => 'sent', 'external_id' => 'mail-123']);
         $this->assertDatabaseHas('notification_deliveries', ['id' => $delivery->id, 'status' => 'sent']);
+    }
+
+    public function test_occurrence_cancelled_message_includes_date_time_and_optional_reason(): void
+    {
+        $user = User::factory()->create(['phone' => '0712345678']);
+        $messages = [];
+        $sms = $this->mock(SmsPortalService::class);
+        $sms->shouldReceive('send')->twice()->andReturnUsing(function (string $to, string $message) use (&$messages): bool {
+            $messages[] = $message;
+
+            return true;
+        });
+
+        foreach (['Sala închisă.', ''] as $i => $reason) {
+            $delivery = NotificationDelivery::query()->create([
+                'user_id' => $user->id, 'event_type' => NotificationRequested::OCCURRENCE_CANCELLED,
+                'event_key' => "occurrence.cancelled:{$i}", 'channel' => 'sms', 'template' => NotificationRequested::OCCURRENCE_CANCELLED,
+                'payload' => ['event' => 'Copii', 'date' => '10.06.2026', 'time' => '18:00', 'reason' => $reason], 'status' => 'pending',
+            ]);
+            app(NotificationSender::class)->send($delivery);
+        }
+
+        $this->assertSame([
+            'Ședința pentru Copii din 10.06.2026, ora 18:00, a fost anulată. Sala închisă.',
+            'Ședința pentru Copii din 10.06.2026, ora 18:00, a fost anulată.',
+        ], $messages);
     }
 }

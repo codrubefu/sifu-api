@@ -2,12 +2,15 @@
 
 namespace App\Events\Http\Controllers\Api;
 
+use App\Events\Http\Requests\CancelEventOccurrenceRequest;
 use App\Events\Http\Resources\EventOccurrenceResource;
 use App\Events\Models\Event;
 use App\Events\Models\EventOccurrence;
+use App\Events\Support\InstructorScope;
 use App\Notifications\Events\NotificationRequested;
 use App\Users\Http\Controllers\Controller;
 use App\Users\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -19,7 +22,7 @@ class EventOccurrenceController extends Controller
     #[OA\Get(
         path: '/event-occurrences',
         summary: 'List all event occurrences',
-        description: 'Returns paginated occurrences across all events for calendar views with date/status filters.',
+        description: 'Returns paginated occurrences across all events for calendar views with date/status/category/instructor filters. Each occurrence embeds event.instructor ({id, name}).',
         security: [['bearerAuth' => []]],
         tags: ['Event Occurrences'],
         parameters: [
@@ -27,6 +30,8 @@ class EventOccurrenceController extends Controller
             new OA\QueryParameter(name: 'date_to', required: false, schema: new OA\Schema(type: 'string', format: 'date')),
             new OA\QueryParameter(name: 'status', required: false, schema: new OA\Schema(type: 'string', enum: ['scheduled', 'cancelled', 'completed'])),
             new OA\QueryParameter(name: 'category_id', required: false, schema: new OA\Schema(type: 'integer')),
+            new OA\QueryParameter(name: 'instructor_id', required: false, description: 'Only occurrences of events taught by this instructor (user id).', schema: new OA\Schema(type: 'integer')),
+            new OA\QueryParameter(name: 'mine', required: false, description: 'When true, only occurrences of events where the authenticated user is the instructor (overrides instructor_id).', schema: new OA\Schema(type: 'boolean')),
             new OA\QueryParameter(name: 'per_page', required: false, schema: new OA\Schema(type: 'integer')),
             new OA\QueryParameter(name: 'page', required: false, schema: new OA\Schema(type: 'integer')),
         ],
@@ -38,11 +43,12 @@ class EventOccurrenceController extends Controller
             new OA\Response(response: 422, description: 'Validation error.', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
         ],
     )]
-    public function all(Request $request): AnonymousResourceCollection
+    public function all(Request $request, InstructorScope $scope): AnonymousResourceCollection
     {
-        $occurrences = EventOccurrence::query()
-            ->with(['event.category', 'event.serviceRequirements.service'])
+        $occurrences = $scope->occurrences(EventOccurrence::query(), $request->user())
+            ->with(['event.category', 'event.serviceRequirements.service', 'event.instructor'])
             ->withCount('participants')
+            ->when(Event::instructorFilterFrom($request), fn ($query, int $instructorId) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->forInstructor($instructorId)))
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')->toString()))
             ->when($request->filled('category_id'), fn ($query) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->where('category_id', $request->integer('category_id'))))
             ->when($request->filled('date_from'), fn ($query) => $query->whereDate('occurrence_date', '>=', $request->date('date_from')->toDateString()))
@@ -123,8 +129,9 @@ class EventOccurrenceController extends Controller
     #[OA\Patch(
         path: '/event-occurrences/{occurrence}/cancel',
         summary: 'Cancel event occurrence',
-        description: 'Cancels a single event occurrence and notifies its registered/attended participants.',
+        description: 'Cancels a single event occurrence and notifies its registered/attended participants. The optional reason (max 500) is stored as cancellation_reason and included, with the occurrence date and time, in the occurrence.cancelled notification.',
         security: [['bearerAuth' => []]],
+        requestBody: new OA\RequestBody(required: false, content: new OA\JsonContent(properties: [new OA\Property(property: 'reason', type: 'string', maxLength: 500, nullable: true)])),
         tags: ['Event Occurrences'],
         parameters: [new OA\PathParameter(name: 'occurrence', required: true, schema: new OA\Schema(type: 'integer'))],
         responses: [
@@ -133,9 +140,10 @@ class EventOccurrenceController extends Controller
             new OA\Response(response: 401, description: 'Unauthenticated.', content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')),
             new OA\Response(response: 403, description: 'Forbidden.', content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')),
             new OA\Response(response: 404, description: 'Not found.', content: new OA\JsonContent(ref: '#/components/schemas/ErrorResponse')),
+            new OA\Response(response: 422, description: 'Validation error.', content: new OA\JsonContent(ref: '#/components/schemas/ValidationErrorResponse')),
         ],
     )]
-    public function cancel(Request $request, EventOccurrence $occurrence): JsonResponse
+    public function cancel(CancelEventOccurrenceRequest $request, EventOccurrence $occurrence): JsonResponse
     {
         abort_unless((int) $occurrence->organization_id === (int) $request->user()->organization_id, 404);
 
@@ -146,20 +154,28 @@ class EventOccurrenceController extends Controller
             ], 400);
         }
 
-        DB::transaction(function () use ($occurrence): void {
-            $occurrence->update(['status' => 'cancelled']);
+        $reason = $request->reason();
+
+        DB::transaction(function () use ($occurrence, $reason): void {
+            $occurrence->update(['status' => 'cancelled', 'cancellation_reason' => $reason]);
 
             $occurrenceId = $occurrence->id;
-            $eventTitle = $occurrence->event?->title ?? (string) $occurrence->event_id;
+            $start = Carbon::parse($occurrence->start_datetime);
+            $payload = [
+                'event' => $occurrence->event?->title ?? (string) $occurrence->event_id,
+                'date' => $start->format('d.m.Y'),
+                'time' => $start->format('H:i'),
+                'reason' => $reason ?? '',
+            ];
             $version = $occurrence->updated_at->getTimestamp();
             $type = NotificationRequested::OCCURRENCE_CANCELLED;
 
-            DB::afterCommit(function () use ($occurrenceId, $eventTitle, $version, $type): void {
+            DB::afterCommit(function () use ($occurrenceId, $payload, $version, $type): void {
                 EventOccurrence::withoutGlobalScopes()->find($occurrenceId)
                     ?->activeParticipants()
                     ->get()
                     ->each(fn (User $user) => NotificationRequested::dispatch(
-                        $user, $type, "{$type}:{$occurrenceId}:{$version}", ['event' => $eventTitle]
+                        $user, $type, "{$type}:{$occurrenceId}:{$version}", $payload
                     ));
             });
         });
