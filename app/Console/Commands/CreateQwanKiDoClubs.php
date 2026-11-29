@@ -16,7 +16,7 @@ class CreateQwanKiDoClubs extends Command
         {--password=qwankido : Password for every club administrator}
         {--plan=pro : Organization subscription plan code}';
 
-    protected $description = 'Create one organization (admin, Qwan Ki Do location group, branch, event categories and events) per club row of the registration CSV.';
+    protected $description = 'Create one organization (admin, Qwan Ki Do location group, branch, grades, event categories and events) per club row of the registration CSV.';
 
     public function handle(QwanKiDoClubProvisioningService $provisioning): int
     {
@@ -41,8 +41,11 @@ class CreateQwanKiDoClubs extends Command
         foreach ($clubs as $club) {
             $slug = $club['slug'] ?: '?';
 
-            if ($provisioning->findProvisioned($club) !== null) {
-                $rows[] = [$club['line'], $slug, $club['organization'], $club['email'], 'skipped (already exists)'];
+            if (($existing = $provisioning->findProvisioned($club)) !== null) {
+                $added = $provisioning->ensureGrades($existing);
+                $rows[] = [$club['line'], $slug, $club['organization'], $club['email'], $added > 0
+                    ? "already exists ({$added} missing grades added)"
+                    : 'skipped (already exists)'];
 
                 continue;
             }

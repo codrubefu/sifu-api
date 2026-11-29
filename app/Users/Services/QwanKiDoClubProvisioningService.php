@@ -5,6 +5,7 @@ namespace App\Users\Services;
 use App\Events\Models\Event;
 use App\Events\Models\EventCategory;
 use App\Events\Services\EventOccurrenceGeneratorService;
+use App\Users\Models\Grade;
 use App\Users\Models\Group;
 use App\Users\Models\Location;
 use App\Users\Models\LocationGroup;
@@ -23,7 +24,7 @@ use InvalidArgumentException;
  *
  * Each club gets: an organization, an administrator with every tenant right, a "Qwan Ki Do"
  * location group with one branch (filială), the "Stagii" and "Antrenamente" event categories,
- * and one sample event in each category.
+ * one sample event in each category, and the Qwan Ki Do grades (see gradeNames()).
  */
 class QwanKiDoClubProvisioningService
 {
@@ -32,6 +33,24 @@ class QwanKiDoClubProvisioningService
     public const CATEGORY_SEMINARS = 'Stagii';
 
     public const CATEGORY_TRAININGS = 'Antrenamente';
+
+    /**
+     * Grades in progression order (created in this order, so ID order is rank order).
+     *
+     * @return array<int, string>
+     */
+    public static function gradeNames(): array
+    {
+        $grades = ['Centura albă'];
+        foreach (['galben', 'alb', 'roșu', 'albastru'] as $color) {
+            foreach (range(1, 4) as $level) {
+                $grades[] = "Cap {$color} {$level}";
+            }
+        }
+        $grades[] = 'Centura neagră';
+
+        return $grades;
+    }
 
     public function __construct(private readonly EventOccurrenceGeneratorService $occurrences) {}
 
@@ -245,6 +264,8 @@ class QwanKiDoClubProvisioningService
                 'is_active' => true,
             ]);
 
+            $this->ensureGrades($organization);
+
             $today = Carbon::today();
             $seminarDay = $today->copy()->addMonth()->next(Carbon::SATURDAY);
 
@@ -397,6 +418,37 @@ class QwanKiDoClubProvisioningService
                 'max_participants' => $data['max_participants'],
             ]);
         });
+    }
+
+    /**
+     * Creates the missing Qwan Ki Do grades of a club and returns how many were added. A grade
+     * that exists (or was soft-deleted by the club) is left untouched.
+     */
+    public function ensureGrades(Organization $organization): int
+    {
+        $names = self::gradeNames();
+        $existing = Grade::withoutGlobalScopes()->withTrashed()
+            ->where('organization_id', $organization->id)
+            ->whereIn('name', $names)
+            ->pluck('name')
+            ->all();
+
+        $added = 0;
+        foreach ($names as $rank => $name) {
+            if (in_array($name, $existing, true)) {
+                continue;
+            }
+
+            Grade::query()->create([
+                'organization_id' => $organization->id,
+                'name' => $name,
+                'description' => 'Grad Qwan Ki Do '.($rank + 1).' din '.count($names),
+                'is_active' => true,
+            ]);
+            $added++;
+        }
+
+        return $added;
     }
 
     private function createEvent(array $attributes): Event

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Events\Models\Event;
 use App\Events\Models\EventCategory;
+use App\Users\Models\Grade;
 use App\Users\Models\Group;
 use App\Users\Models\Location;
 use App\Users\Models\LocationGroup;
@@ -136,6 +137,38 @@ class QwanKiDoClubsCommandTest extends TestCase
         $this->assertSame(0, EventCategory::withoutGlobalScopes()->withTrashed()->count());
         $this->assertSame(0, LocationGroup::withoutGlobalScopes()->count());
         $this->assertFalse(Group::withoutGlobalScopes()->where('name', 'like', 'alpha-%')->exists());
+    }
+
+    public function test_each_club_gets_the_grades_in_rank_order(): void
+    {
+        $this->assertSame(0, Artisan::call('qwankido:create-clubs', ['file' => $this->file]));
+
+        $organization = Organization::query()->where('slug', 'alpha')->firstOrFail();
+        $names = Grade::withoutGlobalScopes()->where('organization_id', $organization->id)->orderBy('id')->pluck('name')->all();
+
+        $this->assertSame([
+            'Centura albă',
+            'Cap galben 1', 'Cap galben 2', 'Cap galben 3', 'Cap galben 4',
+            'Cap alb 1', 'Cap alb 2', 'Cap alb 3', 'Cap alb 4',
+            'Cap roșu 1', 'Cap roșu 2', 'Cap roșu 3', 'Cap roșu 4',
+            'Cap albastru 1', 'Cap albastru 2', 'Cap albastru 3', 'Cap albastru 4',
+            'Centura neagră',
+        ], $names);
+        $this->assertSame(36, Grade::withoutGlobalScopes()->count());
+    }
+
+    public function test_rerun_adds_only_missing_grades_to_existing_clubs(): void
+    {
+        Artisan::call('qwankido:create-clubs', ['file' => $this->file]);
+        $organization = Organization::query()->where('slug', 'alpha')->firstOrFail();
+        Grade::withoutGlobalScopes()->where('organization_id', $organization->id)->where('name', 'like', 'Cap roșu%')->forceDelete();
+        Grade::withoutGlobalScopes()->where('organization_id', $organization->id)->where('name', 'Centura neagră')->delete();
+
+        $this->assertSame(0, Artisan::call('qwankido:create-clubs', ['file' => $this->file]));
+        $this->assertStringContainsString('4 missing grades added', Artisan::output());
+
+        $this->assertSame(17, Grade::withoutGlobalScopes()->where('organization_id', $organization->id)->whereNull('deleted_at')->count());
+        $this->assertSame(1, Grade::withoutGlobalScopes()->where('organization_id', $organization->id)->whereNotNull('deleted_at')->count());
     }
 
     public function test_add_event_adds_a_one_time_seminar_to_every_club_once(): void
