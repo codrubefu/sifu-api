@@ -39,11 +39,13 @@ class OccurrenceAttendanceService
         $occurrence->loadMissing('event.serviceRequirements.service');
         $event = $occurrence->event;
 
-        $statuses = DB::table('event_occurrence_user')
+        $pivots = DB::table('event_occurrence_user')
             ->where('event_occurrence_id', $occurrence->id)
-            ->pluck('status', 'user_id')
-            ->mapWithKeys(fn ($status, $userId): array => [(int) $userId => $status])
-            ->all();
+            ->get(['user_id', 'status', 'access_override']);
+
+        $statuses = $pivots->mapWithKeys(fn ($row): array => [(int) $row->user_id => $row->status])->all();
+        $overrides = $pivots->filter(fn ($row): bool => (bool) $row->access_override)
+            ->mapWithKeys(fn ($row): array => [(int) $row->user_id => true])->all();
 
         $recentOccurrenceIds = EventOccurrence::query()
             ->where('event_id', $occurrence->event_id)
@@ -105,7 +107,7 @@ class OccurrenceAttendanceService
         $requiresPayment = $event ? (bool) $event->requires_payment : false;
         $hasCapacity = $this->participants->hasAvailableCapacity($occurrence);
 
-        return $members->map(function (User $member) use ($statuses, $expiredDocumentUserIds, $currentGrades, $event, $requiresPayment, $hasCapacity): array {
+        return $members->map(function (User $member) use ($statuses, $overrides, $expiredDocumentUserIds, $currentGrades, $event, $requiresPayment, $hasCapacity): array {
             $status = $statuses[$member->id] ?? null;
             $evaluation = $event ? $this->eligibility->evaluateWithLoadedServices($member, $event) : ['eligible' => true, 'missing_service_groups' => []];
             $grade = $currentGrades->get($member->id);
@@ -130,6 +132,7 @@ class OccurrenceAttendanceService
                     'current_grade' => $grade?->grade ? ['id' => $grade->grade->id, 'name' => $grade->grade->name, 'obtained_at' => $grade->obtained_at] : null,
                 ],
                 'participant_status' => $status,
+                'access_override' => isset($overrides[$member->id]),
                 'verdict' => $verdict,
                 'access_allowed' => $verdict === 'allowed',
                 'reason' => $reason,
@@ -179,6 +182,8 @@ class OccurrenceAttendanceService
             return ['user_id' => $member->id, 'result' => 'already_present', 'reason' => 'already_present'];
         }
 
+        $forced = false;
+
         if ($status === 'cancelled') {
             $refusal = $this->reactivationRefusal($member, $occurrence);
             if ($refusal !== null && ! ($allowOverride && $actor->hasRight('checkins.override'))) {
@@ -186,18 +191,25 @@ class OccurrenceAttendanceService
 
                 return ['user_id' => $member->id, 'result' => 'refused'] + $refusal;
             }
+            $forced = $refusal !== null;
         }
 
         // registered/no_show/cancelled → attended: access was consumed at registration, nothing to consume again.
-        $updated = $this->transition($occurrence, $member->id, ['registered', 'no_show', 'cancelled'], 'attended');
+        // A cancelled participant reactivated past a refusal is marked as a forced exception (access_override).
+        $updated = $this->transition($occurrence, $member->id, ['registered', 'no_show', 'cancelled'], 'attended', $forced);
 
         if (! $updated) {
             return ['user_id' => $member->id, 'result' => 'already_present', 'reason' => 'already_present'];
         }
 
-        $this->log(AuditLog::CHECKIN_ACCEPTED, $member, $occurrence, $actor, 'allowed', null);
+        $verdict = $forced ? 'override_allowed' : 'allowed';
+        $this->log(AuditLog::CHECKIN_ACCEPTED, $member, $occurrence, $actor, $verdict, $forced ? 'override_allowed' : null);
 
-        return ['user_id' => $member->id, 'result' => 'attended'];
+        return array_filter([
+            'user_id' => $member->id,
+            'result' => 'attended',
+            'reason' => $forced ? 'override_allowed' : null,
+        ], fn ($value): bool => $value !== null);
     }
 
     private function checkInNewParticipant(User $member, EventOccurrence $occurrence, User $actor, bool $allowOverride): array
@@ -268,16 +280,16 @@ class OccurrenceAttendanceService
     /**
      * @param  array<int, string>  $from
      */
-    private function transition(EventOccurrence $occurrence, int $userId, array $from, string $to): bool
+    private function transition(EventOccurrence $occurrence, int $userId, array $from, string $to, bool $markOverride = false): bool
     {
-        return DB::transaction(function () use ($occurrence, $userId, $from, $to): bool {
+        return DB::transaction(function () use ($occurrence, $userId, $from, $to, $markOverride): bool {
             EventOccurrence::query()->lockForUpdate()->findOrFail($occurrence->id);
 
             return DB::table('event_occurrence_user')
                 ->where('event_occurrence_id', $occurrence->id)
                 ->where('user_id', $userId)
                 ->whereIn('status', $from)
-                ->update(['status' => $to, 'updated_at' => now()]) > 0;
+                ->update(['status' => $to, 'updated_at' => now()] + ($markOverride ? ['access_override' => true] : [])) > 0;
         });
     }
 

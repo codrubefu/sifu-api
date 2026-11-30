@@ -17,7 +17,7 @@ class OccurrenceAttendanceController extends Controller
     #[OA\Get(
         path: '/event-occurrences/{occurrence}/roster',
         summary: 'Expected attendance roster for an occurrence',
-        description: 'Existing participants, members who took part in the last N (config checkins.roster_recent_occurrences, default 8) occurrences of the same event and members of the event group, without duplicates. Each row carries the current grade, participant_status (null/registered/attended/no_show/cancelled) and a check-in verdict (allowed/refused/requires_payment/document_expired/already_present) with missing_service_groups. Registered/no_show participants are allowed: their access was consumed at registration. Requires event_participants.manage or checkins.manage.',
+        description: 'Existing participants, members who took part in the last N (config checkins.roster_recent_occurrences, default 8) occurrences of the same event and members of the event group, without duplicates. Each row carries the current grade, participant_status (null/registered/attended/no_show/cancelled), access_override (true when the participation was forced past the access checks: check-in/attendance override or forced add) and a check-in verdict (allowed/refused/requires_payment/document_expired/already_present) with missing_service_groups. Registered/no_show participants are allowed: their access was consumed at registration. Requires event_participants.manage or checkins.manage.',
         security: [['bearerAuth' => []]],
         tags: ['Check-ins'],
         parameters: [new OA\PathParameter(name: 'occurrence', required: true, schema: new OA\Schema(type: 'integer'))],

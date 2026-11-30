@@ -179,6 +179,34 @@ class OccurrenceAttendanceTest extends TestCase
             ->assertJsonPath('data.0.reason', 'override_allowed');
 
         $this->assertDatabaseHas('event_occurrence_user', ['user_id' => $unpaid->id, 'status' => 'attended', 'access_override' => true]);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson("/api/event-occurrences/{$occurrence->id}/roster")
+            ->assertOk()
+            ->assertJsonPath('data.0.user.id', $unpaid->id)
+            ->assertJsonPath('data.0.access_override', true);
+    }
+
+    public function test_override_reactivating_cancelled_participant_marks_it_forced(): void
+    {
+        [$admin, $token] = $this->authenticatedUserWithRights(['checkins.manage', 'checkins.override']);
+        $service = Service::query()->create($this->serviceData($admin->organization_id));
+        $occurrence = $this->occurrence($this->event(['requires_active_service' => true], [[$service->id]]));
+        $unpaid = User::factory()->create(['organization_id' => $admin->organization_id]);
+        $occurrence->participants()->attach($unpaid->id, ['status' => 'cancelled', 'registered_at' => now()]);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson("/api/event-occurrences/{$occurrence->id}/roster")
+            ->assertOk()
+            ->assertJsonPath('data.0.access_override', false);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson("/api/event-occurrences/{$occurrence->id}/attendance", ['attended' => [$unpaid->id], 'allow_override' => [$unpaid->id]])
+            ->assertOk()
+            ->assertJsonPath('data.0.result', 'attended')
+            ->assertJsonPath('data.0.reason', 'override_allowed');
+
+        $this->assertDatabaseHas('event_occurrence_user', ['user_id' => $unpaid->id, 'status' => 'attended', 'access_override' => true]);
     }
 
     public function test_attendance_validates_payload_and_rejects_cancelled_occurrence(): void
