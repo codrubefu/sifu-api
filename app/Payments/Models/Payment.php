@@ -13,12 +13,18 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 #[Fillable([
     'first_name',
     'last_name',
+    'client_user_id',
+    'client_first_name',
+    'client_last_name',
+    'client_email',
     'payment_type_id',
     'organization_id',
     'location_id',
     'status',
     'external_reference',
     'receipt_number',
+    'invoice_number',
+    'bill_number',
     'provider',
     'provider_transaction_id',
     'bank_reference',
@@ -26,9 +32,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'provider_payload',
     'model_type',
     'model_id',
+    'payable_description',
     'amount',
     'paid_at',
     'admin_id',
+    'admin_name',
     'confirmed_at',
     'failed_at',
     'refunded_at',
@@ -78,6 +86,11 @@ class Payment extends Model
         return $this->belongsTo(User::class, 'admin_id');
     }
 
+    public function client(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'client_user_id');
+    }
+
     public function location(): BelongsTo
     {
         return $this->belongsTo(Location::class);
@@ -93,6 +106,8 @@ class Payment extends Model
         return [
             'payment_type_id' => 'integer',
             'model_id' => 'integer',
+            'client_user_id' => 'integer',
+            'admin_id' => 'integer',
             'amount' => 'decimal:2',
             'paid_at' => 'datetime',
             'provider_payload' => 'array',

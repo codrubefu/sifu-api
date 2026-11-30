@@ -1238,7 +1238,7 @@ class ApiEndpoints
 
     #[OA\Delete(
         path: '/users/{user}',
-        summary: 'Execute the GDPR retention and erasure workflow for a user',
+        summary: 'Permanently delete a user through the GDPR erasure workflow',
         description: 'Returns 403 when the target holds rights the actor lacks.',
         security: [['bearerAuth' => []]],
         tags: ['Users'],
@@ -1247,7 +1247,7 @@ class ApiEndpoints
         ],
         responses: [
             new OA\Response(response: 409, description: 'Organization quota exceeded; operation rolled back. Existing over-limit data is retained; only increasing usage is blocked.', content: new OA\JsonContent(ref: '#/components/schemas/OrganizationLimitError')),
-            new OA\Response(response: 204, description: 'Documents deleted, activity anonymized, financial records minimized, and account anonymized.'),
+            new OA\Response(response: 204, description: 'User permanently deleted. Payments keep a snapshot (payer, client name/e-mail, payable description, invoice/bill numbers, recording admin name); documents are deleted and activity is anonymized.'),
             new OA\Response(response: 403, description: 'Missing users.manage right.'),
             new OA\Response(response: 404, description: 'User not found.'),
             new OA\Response(response: 422, description: 'Cannot delete your own user account.'),

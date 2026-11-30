@@ -830,15 +830,32 @@ class UserCrudTest extends TestCase
             ->deleteJson("/api/users/{$user->id}")
             ->assertNoContent();
 
-        $this->assertDatabaseHas('users', [
-            'id' => $user->id,
-            'active' => false,
-            'first_name' => 'Deleted',
-        ]);
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
         $this->assertDatabaseHas('gdpr_requests', [
             'type' => 'erasure',
             'status' => 'completed',
+            'user_id' => null,
         ]);
+    }
+
+    public function test_deleted_client_disappears_from_clients_list(): void
+    {
+        [$admin, $token] = $this->authenticatedUserWithRights(['users.manage', 'users.view']);
+        $client = User::factory()->create(['organization_id' => $admin->organization_id]);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->deleteJson("/api/clients/{$client->id}")
+            ->assertNoContent();
+
+        $ids = collect($this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/clients?per_page=100')
+            ->assertOk()
+            ->json('data'))->pluck('id');
+
+        $this->assertNotContains($client->id, $ids);
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson("/api/clients/{$client->id}")
+            ->assertNotFound();
     }
 
     public function test_user_without_manage_right_cannot_create_user(): void

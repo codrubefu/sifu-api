@@ -107,11 +107,8 @@ class UserDocumentTest extends TestCase
         app(GdprErasureService::class)->execute($request, $member, $operator);
 
         Storage::disk('local')->assertMissing($path);
-        $this->assertDatabaseHas('user_documents', [
-            'id' => $document->id,
-            'status' => UserDocument::STATUS_DELETED,
-            'path' => 'gdpr-erased',
-        ]);
+        $this->assertDatabaseMissing('user_documents', ['id' => $document->id]);
+        $this->assertDatabaseMissing('users', ['id' => $member->id]);
     }
 
     private function authenticatedUserWithRights(array $rightNames): array

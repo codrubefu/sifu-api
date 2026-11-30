@@ -20,6 +20,7 @@ class PaymentService
     public function __construct(
         private readonly BusinessActivityLogger $activityLogger,
         private readonly ServiceLifecycleService $serviceLifecycle,
+        private readonly PaymentSnapshotService $snapshots,
     ) {}
 
     public function create(array $data, User $admin): Payment
@@ -30,6 +31,11 @@ class PaymentService
 
         return DB::transaction(function () use ($data, $admin): Payment {
             $data['admin_id'] = $admin->id;
+            $data['admin_name'] = $this->snapshots->userName($admin->id);
+            $data = array_merge($data, array_filter(
+                $this->snapshots->attributesFor($data['model_type'], (int) $data['model_id']),
+                fn ($value): bool => $value !== null,
+            ));
             $data['organization_id'] = $admin->organization_id;
             $data['location_id'] = $admin->locations()->withoutGlobalScopes()->value('locations.id');
             $data['external_reference'] ??= (string) Str::uuid();
@@ -63,6 +69,7 @@ class PaymentService
         $this->ensurePayableBelongsToOrganization($modelType, $modelId, (int) $payment->organization_id);
 
         $payment->update(['model_type' => $modelType, 'model_id' => $modelId]);
+        $this->snapshots->refresh($payment);
 
         return $payment;
     }

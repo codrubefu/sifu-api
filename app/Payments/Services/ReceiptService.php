@@ -49,7 +49,7 @@ class ReceiptService
         $amount = number_format((float) $payment->amount, 2, '.', ',');
         $amountText = $this->amountInWords((float) $payment->amount);
         $cashier = trim(($payment->admin?->first_name ?? '').' '.($payment->admin?->last_name ?? ''))
-            ?: ($payment->admin?->email ?? 'Casier #'.($payment->admin_id ?? '-'));
+            ?: ($payment->admin?->email ?? $payment->admin_name ?? 'Casier #'.($payment->admin_id ?? '-'));
         $description = $this->description($payment);
         $receiptNumber = $payment->receipt_number ?? sprintf('CH%09d', $payment->id);
         $receiptSeries = preg_replace('/\d+$/', '', $receiptNumber) ?: 'CH';
@@ -100,36 +100,11 @@ class ReceiptService
     {
         $parts = [];
 
-        if ($payment->model_type === Payment::MODEL_TYPE_SERVICE_USER && $payment->model_id) {
-            $assignment = DB::table('service_user')
-                ->join('services', 'services.id', '=', 'service_user.service_id')
-                ->where('service_user.id', $payment->model_id)
-                ->select('services.id', 'services.name', 'service_user.start_date', 'service_user.expires_at')
-                ->first();
-
-            if ($assignment) {
-                $parts[] = 'serviciu '.$assignment->name.' #'.$assignment->id;
-                if ($assignment->start_date) {
-                    $parts[] = 'start '.$this->formatDate($assignment->start_date);
-                }
-                if ($assignment->expires_at) {
-                    $parts[] = 'expira '.$this->formatDate($assignment->expires_at);
-                }
-            }
-        } elseif ($payment->model_type === Payment::MODEL_TYPE_EVENT_OCCURRENCE_USER && $payment->model_id) {
-            $event = DB::table('event_occurrence_user')
-                ->join('event_occurrences', 'event_occurrences.id', '=', 'event_occurrence_user.event_occurrence_id')
-                ->join('events', 'events.id', '=', 'event_occurrences.event_id')
-                ->where('event_occurrence_user.id', $payment->model_id)
-                ->select('events.title', 'event_occurrences.start_datetime')
-                ->first();
-
-            if ($event) {
-                $parts[] = 'eveniment '.$event->title;
-                if ($event->start_datetime) {
-                    $parts[] = 'data '.$this->formatDate($event->start_datetime);
-                }
-            }
+        $payable = app(PaymentSnapshotService::class)
+            ->attributesFor((string) $payment->model_type, $payment->model_id)['payable_description']
+            ?? $payment->payable_description;
+        if ($payable) {
+            $parts[] = $payable;
         }
 
         $parts[] = 'plata #'.$payment->id;
