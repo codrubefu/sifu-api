@@ -4,7 +4,10 @@ namespace App\Events\Services;
 
 use App\Events\Models\Event;
 use App\Events\Models\EventOccurrence;
+use App\Service\Models\Service;
+use App\Service\Services\ServiceLifecycleService;
 use App\Users\Models\User;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Active-service eligibility for events with service groups:
@@ -14,6 +17,8 @@ use App\Users\Models\User;
  */
 class EventEligibilityService
 {
+    public function __construct(private readonly ServiceLifecycleService $lifecycle) {}
+
     public function canUserJoinOccurrence(User $user, EventOccurrence $occurrence): bool
     {
         return $this->canUserJoinEvent($user, $this->freshEvent($occurrence));
@@ -105,6 +110,89 @@ class EventEligibilityService
     public function isInOccurrenceTrainingGroups(User $user, EventOccurrence $occurrence): bool
     {
         return $this->isInEventTrainingGroups($user, $this->freshEvent($occurrence));
+    }
+
+    /**
+     * Batch counterpart of canUserJoinEvent() + missingServiceGroups() +
+     * isInEventTrainingGroups() for many users of one event, in a constant number of
+     * queries (PERF-001). "Active service" is evaluated in SQL with
+     * ServiceLifecycleService::constrainToEffectivelyActive(), the same definition as
+     * User::activeServices() after refresh(), without writing lifecycle statuses.
+     *
+     * @param  array<int, int>  $userIds
+     * @return array<int, array{eligible: bool, missing_service_groups: array<int, int>, in_training_groups: bool}>
+     */
+    public function evaluateUsersForEvent(array $userIds, Event $event): array
+    {
+        $userIds = array_values(array_unique(array_map('intval', $userIds)));
+        if ($userIds === []) {
+            return [];
+        }
+
+        $inTrainingGroups = $this->usersInEventTrainingGroups($userIds, $event);
+        $requiresService = (bool) $event->requires_active_service;
+        $groups = [];
+        $activeServiceIds = [];
+
+        if ($requiresService) {
+            $event->loadMissing('serviceRequirements.service');
+            $groups = $event->serviceGroupIds();
+            $activeServiceIds = $this->activeServiceIdsForUsers($userIds);
+        }
+
+        $results = [];
+        foreach ($userIds as $userId) {
+            $active = $activeServiceIds[$userId] ?? [];
+            $missing = $requiresService && $groups !== [] ? $this->unmetGroups($groups, $active) : [];
+
+            $results[$userId] = [
+                'eligible' => ! $requiresService || ($groups === [] ? $active !== [] : $missing === []),
+                'missing_service_groups' => $missing,
+                'in_training_groups' => isset($inTrainingGroups[$userId]),
+            ];
+        }
+
+        return $results;
+    }
+
+    /**
+     * @param  array<int, int>  $userIds
+     * @return array<int, true> users that belong to at least one of the event's training groups
+     *                          (every user when the event addresses no training group)
+     */
+    private function usersInEventTrainingGroups(array $userIds, Event $event): array
+    {
+        $groupIds = $event->trainingGroups()->pluck('training_groups.id');
+
+        if ($groupIds->isEmpty()) {
+            return array_fill_keys($userIds, true);
+        }
+
+        return DB::table('training_group_user')
+            ->whereIn('user_id', $userIds)
+            ->whereIn('training_group_id', $groupIds->all())
+            ->distinct()
+            ->pluck('user_id')
+            ->mapWithKeys(fn ($userId): array => [(int) $userId => true])
+            ->all();
+    }
+
+    /**
+     * @param  array<int, int>  $userIds
+     * @return array<int, array<int, int>> user ID => effectively active service IDs
+     */
+    private function activeServiceIdsForUsers(array $userIds): array
+    {
+        // Eloquent on Service keeps its global scopes (soft deletes, organization).
+        return Service::query()
+            ->join('service_user', 'service_user.service_id', '=', 'services.id')
+            ->whereIn('service_user.user_id', $userIds)
+            ->tap(fn ($query) => $this->lifecycle->constrainToEffectivelyActive($query))
+            ->get(['service_user.user_id as assignment_user_id', 'services.id as active_service_id'])
+            ->groupBy('assignment_user_id')
+            ->map(fn ($rows): array => $rows->pluck('active_service_id')->map(fn ($id): int => (int) $id)->unique()->values()->all())
+            ->mapWithKeys(fn (array $ids, $userId): array => [(int) $userId => $ids])
+            ->all();
     }
 
     public function hasActiveService(User $user): bool

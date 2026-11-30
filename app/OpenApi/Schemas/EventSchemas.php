@@ -288,7 +288,7 @@ use OpenApi\Attributes as OA;
     schema: 'BulkAddEventParticipantsRequest',
     required: ['user_ids'],
     properties: [
-        new OA\Property(property: 'user_ids', type: 'array', items: new OA\Items(type: 'integer'), example: [35, 36, 37]),
+        new OA\Property(property: 'user_ids', description: 'Distinct user IDs, at most 200 per request (422 above the limit).', type: 'array', maxItems: 200, minItems: 1, items: new OA\Items(type: 'integer'), example: [35, 36, 37]),
         new OA\Property(property: 'status', type: 'string', enum: ['registered', 'attended', 'cancelled', 'no_show'], example: 'registered'),
         new OA\Property(property: 'registered_at', type: 'string', format: 'date-time', nullable: true),
         new OA\Property(property: 'notes', type: 'string', nullable: true, example: 'Adaugati rapid din lista de eligibili.'),

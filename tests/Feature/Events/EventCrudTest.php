@@ -19,6 +19,14 @@ class EventCrudTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Fixtures use fixed calendar dates; freeze "now" before them so "future" stays future.
+        Carbon::setTestNow('2026-10-01 08:00:00');
+    }
+
     public function test_creating_a_once_event_generates_a_single_occurrence(): void
     {
         [, $token] = $this->authenticatedUserWithRights(['events.manage']);
