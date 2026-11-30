@@ -87,6 +87,14 @@ class InstructorScopeTest extends TestCase
 
         $this->withHeader('Authorization', "Bearer {$token}")->getJson("/api/users/{$stranger->id}")->assertNotFound();
         $this->withHeader('Authorization', "Bearer {$token}")->getJson("/api/users/{$participant->id}")->assertOk();
+
+        // User-code search applies the same instructor scope (SEC-004).
+        $participant->update(['user_code' => 'CODE-OWN']);
+        $stranger->update(['user_code' => 'CODE-STRANGER']);
+        $this->withHeader('Authorization', "Bearer {$token}")->getJson('/api/users/search/user-code?search=CODE')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $participant->id);
     }
 
     public function test_instructor_without_scope_sees_everything(): void

@@ -8,6 +8,7 @@ use App\Users\Mail\PasswordSetupMail;
 use App\Users\Models\Group;
 use App\Users\Models\Location;
 use App\Users\Models\Organization;
+use App\Users\Models\PasswordSetupToken;
 use App\Users\Models\Right;
 use App\Users\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -146,11 +147,34 @@ class UserCrudTest extends TestCase
         $this->withHeader('Authorization', "Bearer {$token}")
             ->getJson('/api/users/search/user-code?search=111')
             ->assertOk()
-            ->assertJsonFragment(['email' => 'matching-code@example.com'])
-            ->assertJsonMissing(['email' => '111@example.com']);
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.user_code', 'USR11100000000000000000000000001')
+            ->assertJsonPath('data.0.first_name', 'Matching')
+            // Slim resource: no contact data or push token (SEC-004).
+            ->assertJsonMissingPath('data.0.email')
+            ->assertJsonMissingPath('data.0.phone')
+            ->assertJsonMissingPath('data.0.push_token');
     }
 
-    public function test_user_code_search_endpoint_ignores_location_scope_and_returns_user_code(): void
+    public function test_user_code_search_requires_a_minimum_length_and_matches_wildcards_literally(): void
+    {
+        [$admin, $token] = $this->authenticatedUserWithRights(['users.view']);
+        User::factory()->create(['organization_id' => $admin->organization_id, 'user_code' => 'ABC123']);
+
+        foreach (['', 'AB', '%%%', '___'] as $search) {
+            $this->withHeader('Authorization', "Bearer {$token}")
+                ->getJson('/api/users/search/user-code?search='.urlencode($search))
+                ->assertOk()
+                ->assertJsonCount(0, 'data');
+        }
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/users/search/user-code?search=C12')
+            ->assertOk()
+            ->assertJsonCount(1, 'data');
+    }
+
+    public function test_user_code_search_endpoint_applies_the_location_scope(): void
     {
         [$admin, $token] = $this->authenticatedUserWithRights(['users.view']);
         $allowedLocation = Location::query()->create([
@@ -161,23 +185,24 @@ class UserCrudTest extends TestCase
             'name' => 'Other',
             'description' => 'Other location',
         ]);
-        $targetUser = User::factory()->create([
+        $outside = User::factory()->create([
             'organization_id' => $admin->organization_id,
-            'user_code' => '323',
-            'first_name' => 'Mathias',
-            'email' => 'mathias323@example.com',
+            'user_code' => '323-OUT',
+        ]);
+        $inside = User::factory()->create([
+            'organization_id' => $admin->organization_id,
+            'user_code' => '323-IN',
         ]);
 
         $admin->locations()->attach($allowedLocation);
-        $targetUser->locations()->attach($otherLocation);
+        $outside->locations()->attach($otherLocation);
+        $inside->locations()->attach($allowedLocation);
 
         $this->withHeader('Authorization', "Bearer {$token}")
             ->getJson('/api/users/search/user-code?search=323')
             ->assertOk()
-            ->assertJsonFragment([
-                'email' => 'mathias323@example.com',
-                'user_code' => '323',
-            ]);
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.user_code', '323-IN');
     }
 
     public function test_clients_endpoint_lists_users_with_only_profile_view_or_no_rights(): void
@@ -372,7 +397,7 @@ class UserCrudTest extends TestCase
                 && $mail->isNewAccount === true
                 && $mail->link === 'https://club.example.com/forgot-password?email='.urlencode('password-setup@example.com');
         });
-        $this->assertDatabaseCount(\App\Users\Models\PasswordSetupToken::class, 0);
+        $this->assertDatabaseCount(PasswordSetupToken::class, 0);
     }
 
     public function test_creating_user_does_not_send_email_when_organization_option_is_off(): void

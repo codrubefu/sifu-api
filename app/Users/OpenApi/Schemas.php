@@ -327,6 +327,27 @@ use OpenApi\Attributes as OA;
     type: 'object',
 )]
 #[OA\Schema(
+    schema: 'UserCodeSearchResult',
+    description: 'Minimal member card returned by GET /users/search/user-code (no contact data, push token, groups or service history).',
+    properties: [
+        new OA\Property(property: 'id', type: 'integer', example: 12),
+        new OA\Property(property: 'user_code', type: 'string', nullable: true, example: 'USR111'),
+        new OA\Property(property: 'first_name', type: 'string', example: 'Ion'),
+        new OA\Property(property: 'last_name', type: 'string', example: 'Popescu'),
+        new OA\Property(property: 'active', type: 'boolean', example: true),
+        new OA\Property(property: 'active_grade', type: 'object', nullable: true, properties: [
+            new OA\Property(property: 'id', type: 'integer'),
+            new OA\Property(property: 'name', type: 'string'),
+        ]),
+        new OA\Property(property: 'active_services', type: 'array', items: new OA\Items(properties: [
+            new OA\Property(property: 'id', type: 'integer'),
+            new OA\Property(property: 'name', type: 'string'),
+        ], type: 'object')),
+        new OA\Property(property: 'has_active_service', type: 'boolean', example: true),
+    ],
+    type: 'object',
+)]
+#[OA\Schema(
     schema: 'UpdateUserRequest',
     properties: [
         new OA\Property(property: 'user_code', description: 'Unique within the organization when present.', type: 'string', nullable: true, maxLength: 32, example: 'USR00000000000000000000000000001'),
@@ -338,6 +359,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'active', type: 'boolean', example: true),
         new OA\Property(property: 'email', description: 'Optional for users/clients (a user without e-mail cannot log in); required on /api/administrators. Unique within the organization when present.', type: 'string', format: 'email', nullable: true, example: 'john@example.com'),
         new OA\Property(property: 'password', type: 'string', format: 'password', nullable: true, example: 'new-password'),
+        new OA\Property(property: 'current_password', description: 'Required (and verified) when the authenticated user changes their own e-mail or password through /users/{self} or /administrators/{self}; otherwise ignored.', type: 'string', format: 'password', nullable: true),
         new OA\Property(
             property: 'group_ids',
             type: 'array',

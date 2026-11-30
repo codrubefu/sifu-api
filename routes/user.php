@@ -17,10 +17,10 @@ use App\Users\Http\Controllers\Api\UserDocumentController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
-Route::post('/password/forgot', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:login');
-Route::post('/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:login');
-Route::get('/organizations/slug/{slug}', [OrganizationController::class, 'showBySlug'])->middleware('throttle:expensive');
-Route::get('/organizations/by-url', [OrganizationController::class, 'showByUrl'])->middleware('throttle:expensive');
+Route::post('/password/forgot', [PasswordResetController::class, 'sendResetLink'])->middleware('throttle:password-reset');
+Route::post('/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset');
+Route::get('/organizations/slug/{slug}', [OrganizationController::class, 'showBySlug'])->middleware('throttle:public-lookup');
+Route::get('/organizations/by-url', [OrganizationController::class, 'showByUrl'])->middleware('throttle:public-lookup');
 
 Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): void {
     Route::get('/organization/subscription', [OrganizationSubscriptionController::class, 'show'])->middleware('right:organization_subscription.view');

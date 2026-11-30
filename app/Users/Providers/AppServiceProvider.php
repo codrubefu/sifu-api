@@ -52,17 +52,28 @@ class AppServiceProvider extends ServiceProvider
 
         $this->registerIndexedDateMacro();
 
-        RateLimiter::for('login', fn (Request $request) => [
-            Limit::perMinute(config('security.rate_limits.login_per_minute'))
+        // Per IP + organization + identity. The per-account cap (failed logins only) lives in
+        // LoginAttemptLimiter, so unrelated requests cannot lock an account out (SEC-003).
+        RateLimiter::for('login', fn (Request $request) => Limit::perMinute(config('security.rate_limits.login_per_minute'))
+            ->by($this->rateLimitKey($request, (string) $request->input('email'))));
+        // Password reset has its own buckets, keyed by IP: a flood of reset requests for an
+        // address never blocks that account's login or reset from another IP.
+        RateLimiter::for('password-reset', fn (Request $request) => [
+            Limit::perMinute(config('security.rate_limits.password_reset_per_minute'))
                 ->by($this->rateLimitKey($request, (string) $request->input('email'))),
-            // Per-account cap independent of IP, so rotating IPs does not allow brute force.
-            Limit::perHour(config('security.rate_limits.login_per_account_per_hour'))
-                ->by('account|'.$request->input('organization_id').'|'.mb_strtolower((string) $request->input('email'))),
+            Limit::perHour(config('security.rate_limits.password_reset_per_ip_per_hour'))
+                ->by('ip|'.$request->ip()),
         ]);
         RateLimiter::for('callbacks', fn (Request $request) => Limit::perMinute(config('security.rate_limits.callbacks_per_minute'))
             ->by($this->rateLimitKey($request, (string) ($request->header('X-Provider-Id') ?: $request->input('external_reference')))));
+        // Named limiters per route family (PERF-009): a reports screen loading several
+        // reports does not consume the export budget, and public lookups are IP-based.
+        RateLimiter::for('reports', fn (Request $request) => Limit::perMinute(config('security.rate_limits.reports_per_minute'))
+            ->by($this->rateLimitKey($request, (string) $request->user()?->getAuthIdentifier())));
         RateLimiter::for('expensive', fn (Request $request) => Limit::perMinute(config('security.rate_limits.expensive_per_minute'))
             ->by($this->rateLimitKey($request, (string) ($request->user()?->getAuthIdentifier() ?: $request->input('email')))));
+        RateLimiter::for('public-lookup', fn (Request $request) => Limit::perMinute(config('security.rate_limits.public_lookup_per_minute'))
+            ->by('ip|'.$request->ip()));
     }
 
     /**
@@ -97,7 +108,9 @@ class AppServiceProvider extends ServiceProvider
     private function rateLimitKey(Request $request, string $identity): string
     {
         $organization = $request->input('organization_id') ?: $request->user()?->organization_id ?: $request->header('X-Organization-Id', 'none');
+        // "1", "+1" and "01" all pass the integer rule and name the same organization (SEC-008).
+        $organization = is_numeric($organization) ? (string) (int) $organization : 'invalid';
 
-        return hash('sha256', implode('|', [$request->ip(), $organization, mb_strtolower($identity ?: 'anonymous')]));
+        return hash('sha256', implode('|', [$request->ip(), $organization, mb_strtolower(trim($identity) ?: 'anonymous')]));
     }
 }

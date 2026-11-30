@@ -6,21 +6,22 @@ use App\Users\Http\Controllers\Controller;
 use App\Users\Models\PersonalAccessToken;
 use App\Users\Models\User;
 use App\Users\Services\BearerTokenService;
+use App\Users\Services\LoginAttemptLimiter;
 use App\Users\Services\OrganizationAccessService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
     public function __construct(
         private readonly BearerTokenService $tokens,
         private readonly OrganizationAccessService $organizationAccess,
-    ) {
-    }
+        private readonly LoginAttemptLimiter $loginAttempts,
+    ) {}
 
     public function login(Request $request): JsonResponse
     {
@@ -30,21 +31,34 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
+        $organizationId = (int) $credentials['organization_id'];
+
+        if ($this->loginAttempts->tooManyFailures($organizationId, $credentials['email'])) {
+            $retryAfter = $this->loginAttempts->availableIn($organizationId, $credentials['email']);
+
+            return response()->json([
+                'message' => 'Too many failed login attempts. Please try again later.',
+            ], 429, ['Retry-After' => $retryAfter]);
+        }
+
         $user = User::query()
             ->where('email', $credentials['email'])
-            ->where('organization_id', $credentials['organization_id'])
+            ->where('organization_id', $organizationId)
             ->first();
 
         // Always run one hash check, so response time does not reveal whether the account exists.
         $passwordMatches = Hash::check($credentials['password'], $user?->password ?? $this->dummyPasswordHash());
 
         if (! $user || ! $user->active || $user->password === null || ! $passwordMatches) {
-            $this->logAuthentication($request, false, $user?->id, (int) $credentials['organization_id'], $credentials['email']);
+            $this->loginAttempts->recordFailure($organizationId, $credentials['email']);
+            $this->logAuthentication($request, false, $user?->id, $organizationId, $credentials['email']);
+
             return response()->json([
                 'message' => 'Invalid credentials.',
             ], 401);
         }
 
+        $this->loginAttempts->clear($organizationId, $credentials['email']);
         $this->logAuthentication($request, true, $user->id, $user->organization_id, $credentials['email']);
 
         return response()->json([
