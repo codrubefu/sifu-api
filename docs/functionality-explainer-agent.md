@@ -179,6 +179,7 @@ Functional behavior:
 - Users can have groups, locations, services, notification consents, push tokens, and user codes.
 - User list/detail responses include the loaded `parent` relation when present, so clients can display the guardian/tutor name without extra per-row requests.
 - User e-mail, user code, and phone are unique within the organization when present; the same values may be reused in another organization.
+- Users/clients (`/api/users`, `/api/clients`) can be created and updated without e-mail and without phone (both nullable). Such users cannot log in, because `/api/login` authenticates by e-mail only, and no account-created e-mail is sent. Administrators (`/api/administrators`) still require an e-mail.
 - Users cannot delete their own account.
 - User visibility is affected by location access scope.
 - Service sync detaches old services, attaches new ones, calculates expiration, logs activity, and dispatches service activation notifications.

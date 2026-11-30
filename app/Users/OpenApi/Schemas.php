@@ -287,7 +287,7 @@ use OpenApi\Attributes as OA;
 )]
 #[OA\Schema(
     schema: 'StoreUserRequest',
-    required: ['first_name', 'last_name', 'email'],
+    required: ['first_name', 'last_name'],
     properties: [
         new OA\Property(property: 'user_code', description: 'Unique within the authenticated organization when present.', type: 'string', nullable: true, maxLength: 32, example: 'USR00000000000000000000000000001'),
         new OA\Property(property: 'first_name', type: 'string', example: 'John'),
@@ -296,7 +296,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'notification_consents', ref: '#/components/schemas/NotificationConsents'),
         new OA\Property(property: 'push_token', description: 'Device token used for push notifications.', type: 'string', nullable: true, maxLength: 2048, example: 'device-token-abc123'),
         new OA\Property(property: 'active', type: 'boolean', example: true),
-        new OA\Property(property: 'email', type: 'string', format: 'email', example: 'john@example.com'),
+        new OA\Property(property: 'email', description: 'Optional for users/clients (a user without e-mail cannot log in); required on /api/administrators. Unique within the organization when present.', type: 'string', format: 'email', nullable: true, example: 'john@example.com'),
         new OA\Property(property: 'password', description: 'Optional. Policy depends on the target endpoint: operator policy for users/clients and administrator policy for administrators; compromised passwords are rejected.', type: 'string', format: 'password', nullable: true, minLength: 8, example: 'New-Secure-Password-42!'),
         new OA\Property(
             property: 'group_ids',
@@ -336,7 +336,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'notification_consents', ref: '#/components/schemas/NotificationConsents'),
         new OA\Property(property: 'push_token', description: 'Device token used for push notifications; send null to remove it.', type: 'string', nullable: true, maxLength: 2048, example: 'device-token-abc123'),
         new OA\Property(property: 'active', type: 'boolean', example: true),
-        new OA\Property(property: 'email', type: 'string', format: 'email', example: 'john@example.com'),
+        new OA\Property(property: 'email', description: 'Optional for users/clients (a user without e-mail cannot log in); required on /api/administrators. Unique within the organization when present.', type: 'string', format: 'email', nullable: true, example: 'john@example.com'),
         new OA\Property(property: 'password', type: 'string', format: 'password', nullable: true, example: 'new-password'),
         new OA\Property(
             property: 'group_ids',

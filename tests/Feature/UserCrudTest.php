@@ -296,6 +296,61 @@ class UserCrudTest extends TestCase
         ]);
     }
 
+    public function test_user_can_be_created_and_updated_without_email_and_phone_and_cannot_log_in(): void
+    {
+        Mail::fake();
+
+        [$admin, $token] = $this->authenticatedUserWithRights(['users.manage']);
+        $admin->organization->forceFill(['send_user_created_email' => true])->save();
+
+        $response = $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/users', [
+                'first_name' => 'No',
+                'last_name' => 'Contact',
+                'email' => null,
+                'phone' => null,
+            ])
+            ->assertCreated()
+            ->assertJsonPath('data.email', null)
+            ->assertJsonPath('data.phone', null);
+
+        $userId = $response->json('data.id');
+        $this->assertDatabaseHas('users', ['id' => $userId, 'email' => null, 'phone' => null, 'password' => null]);
+        Mail::assertNothingQueued();
+
+        // A second contact-less user in the same organization does not hit uniqueness.
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/users', ['first_name' => 'Other', 'last_name' => 'Contact'])
+            ->assertCreated();
+
+        // An existing email can also be removed on update.
+        $withEmail = User::factory()->create(['organization_id' => $admin->organization_id, 'email' => 'remove-me@example.com']);
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->putJson("/api/users/{$withEmail->id}", ['email' => null, 'phone' => null])
+            ->assertOk()
+            ->assertJsonPath('data.email', null);
+
+        $this->postJson('/api/login', [
+            'organization_id' => $admin->organization_id,
+            'email' => '',
+            'password' => 'password',
+        ])->assertUnprocessable();
+    }
+
+    public function test_administrator_still_requires_email(): void
+    {
+        [, $token] = $this->authenticatedUserWithRights(['users.manage']);
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/administrators', [
+                'first_name' => 'No',
+                'last_name' => 'Email',
+                'password' => 'Xk9#mQ2vLp7wnR4z-Admin!',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('email');
+    }
+
     public function test_creating_user_sends_account_created_email_when_organization_enabled_it(): void
     {
         Mail::fake();

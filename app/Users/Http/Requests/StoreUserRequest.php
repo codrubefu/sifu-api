@@ -35,9 +35,11 @@ class StoreUserRequest extends FormRequest
                 Rule::unique('users', 'phone')->where('organization_id', $this->user()?->organization_id),
             ],
             'active' => ['sometimes', 'boolean'],
+            // Email is optional for users/clients: without email (and no phone) the
+            // user simply cannot authenticate, since login is by email only.
+            // Administrators still need an email to be able to sign in.
             'email' => [
-                'required_without:parent_user_id',
-                'nullable',
+                $this->is('api/administrators*') ? 'required' : 'nullable',
                 'email',
                 'max:255',
                 Rule::unique('users', 'email')->where('organization_id', $this->user()?->organization_id),

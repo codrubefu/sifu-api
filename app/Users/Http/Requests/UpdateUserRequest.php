@@ -43,8 +43,8 @@ class UpdateUserRequest extends FormRequest
             'active' => ['sometimes', 'boolean'],
             'email' => [
                 'sometimes',
-                'required_without:parent_user_id',
-                'nullable',
+                // Optional for users/clients (no email = no login); required for administrators.
+                $this->is('api/administrators*') ? 'required' : 'nullable',
                 'email',
                 'max:255',
                 Rule::unique('users', 'email')
