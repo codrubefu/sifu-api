@@ -119,10 +119,10 @@ Route::middleware('auth.bearer')->group(...)
 Public endpoints are exceptions and must be intentional. Current examples:
 
 - `POST /api/login`
-- `POST /api/password/forgot` with throttling (`login` limiter)
-- `POST /api/password/reset` with throttling (`login` limiter)
+- `POST /api/password/forgot` with throttling (`password-reset` limiter)
+- `POST /api/password/reset` with throttling (`password-reset` limiter)
 - `GET /api/organizations/slug/{slug}`
-- `GET /api/organizations/by-url` with throttling (`expensive` limiter) — tenant resolution for the frontend before login, replaces the former static `sifu-ui/public/json/organizations.json` file
+- `GET /api/organizations/by-url` with throttling (`public-lookup` limiter) — tenant resolution for the frontend before login, replaces the former static `sifu-ui/public/json/organizations.json` file
 - `POST /api/payments/callback` with throttling
 
 Permission middleware uses:
@@ -156,7 +156,9 @@ Security rules:
 - Keep token lifetime configurable through `config/security.php`; never issue a bearer token without `expires_at`.
 - Password changes and user suspension must revoke all sessions. Use `BearerTokenService::revokeAll()` for incident-driven revocation.
 - Authentication logs may contain outcome, numeric IDs, IP, and a one-way hash of declared identity, but never passwords, raw identities when avoidable, authorization headers, or tokens.
-- Use the named `login`, `callbacks`, and `expensive` limiters. Their keys must retain IP, organization, and declared/authenticated identity; do not replace them with IP-only throttling.
+- Use the named `login`, `password-reset`, `callbacks`, `reports`, `expensive` and `public-lookup` limiters. Except for the IP-only `public-lookup` and the per-IP hourly `password-reset` bucket, keys must retain IP, organization, and declared/authenticated identity; do not replace them with IP-only throttling. Never attach `login` to other endpoints: the per-account cap (`LoginAttemptLimiter`) counts failed logins only, so unrelated requests cannot lock an account out.
+- `AuthenticateBearerToken` must keep implementing `AuthenticatesRequests`: that places it before `SubstituteBindings` in the middleware priority list, so route-model binding runs with the organization scope active (SEC-001). Do not register bearer authentication as a plain middleware that runs after binding.
+- Changing one's own e-mail or password through any endpoint requires a verified `current_password`.
 - New expensive or public callback endpoints must define an appropriate named limiter, document HTTP 429 in OpenAPI, and be added to `docs/functionality-explainer-agent.md`.
 - Password validation must use the beneficiary-configurable Laravel `Password` policies for the correct operator or administrator account type.
 - Production changes must preserve the controls in `docs/deployment-security.md`, especially HTTPS, explicit trusted proxies, secret-manager injection, secure cookies/headers, and branch access through VPN.
@@ -198,6 +200,8 @@ Rules:
 - Create operations should default `organization_id` from the authenticated user where applicable.
 - Cross-organization lookup must be explicit and justified, usually for scheduled jobs or system commands.
 - Never let authenticated users access another organization's records through IDs.
+- Route-bound models are protected twice: the organization scope (auth runs before binding) and `EnsureRouteModelsBelongToOrganization` (404 for a bound model with a foreign `organization_id`). A new bound model class needs a fixture in `tests/Feature/CrossTenantRouteBindingTest.php`.
+- Feature tests get fresh auth guards on every request (`Tests\TestCase::call()`); do not rely on a user set by an earlier request in the same test.
 
 ## Location Access Rules
 
@@ -210,7 +214,7 @@ User visibility can be restricted by location:
 Rules:
 
 - User-facing list/detail queries should preserve location filtering unless intentionally bypassed.
-- `withoutGlobalScope(LocationAccessScope::class)` should be rare and justified, as in user-code search.
+- `withoutGlobalScope(LocationAccessScope::class)` should be rare and justified (e.g. eager-loading a member's parent). User-code search no longer bypasses it (SEC-004).
 - `LocationAccessScope` must stay pure SQL (subqueries on `location_user`): do not reintroduce a PHP-side lookup of the caller's locations, it adds a round trip to every `User` query, eager loads included.
 - When adding user-related queries, check whether location isolation applies.
 

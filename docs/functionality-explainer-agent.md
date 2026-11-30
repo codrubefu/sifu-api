@@ -50,6 +50,13 @@ API routes are split by module and included from `routes/api.php`:
 
 Most endpoints are protected by `auth.bearer`. Permission checks use the custom middleware `right:...`.
 
+Route-model binding and tenants (security fix SEC-001, audit 2026-11-30):
+
+- `AuthenticateBearerToken` implements `Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests`, so the framework middleware priority list runs it **before** `SubstituteBindings`. Implicit route-model binding therefore sees the authenticated user and the organization global scope (`BelongsToAuthenticatedOrganization`) is active while `{model}` parameters are resolved: another organization's ID answers `404`. Before the fix, binding ran first, the scope was inactive and any tenant could read/modify/delete other tenants' groups, locations, services, articles, custom fields, grades, training groups, event categories and occurrences.
+- Defence in depth: `EnsureRouteModelsBelongToOrganization` (appended to the `api` group, runs after binding) answers `404` when any bound model carries a non-null `organization_id` different from the user's. It also covers models without the global scope (`Payment`, `GdprExport`, `GdprRequest`). Shared rows (`organization_id` NULL) remain readable; writes to them stay blocked by the trait.
+- Tests: `tests/Feature/CrossTenantRouteBindingTest.php` walks every authenticated route with a bound model and asserts `404` for a foreign record (a new bound model class without a fixture fails the test). `Tests\TestCase::call()` calls `Auth::forgetGuards()` before every request, so feature tests no longer inherit the user of an earlier request (that is how SEC-001 stayed hidden).
+- Incident review: `php artisan security:cross-tenant-writes [--since=YYYY-MM-DD] [--limit=500]` lists `audit_logs` entries whose actor organization differs from the record organization (exit code 1 when any are found). Reads are not audited; review web-server logs for `GET` requests separately.
+
 ### Authentication
 
 Authentication uses custom bearer tokens, not Laravel Sanctum.
@@ -71,7 +78,8 @@ Flow:
 
 Security behavior:
 
-- `POST /api/login` has a dedicated configurable per-minute limiter keyed by IP, organization, and a hash of the declared email, plus a per-account limiter independent of IP (`RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR`, default 20/hour, key `organization_id + email`), so rotating IPs does not allow brute force. The same `login` limiter covers `/password/forgot` and `/password/reset`. (Security audit 2026-11-29.)
+- `POST /api/login` has a dedicated configurable per-minute limiter (`login`) keyed by IP, organization, and a hash of the declared email. Independently of the IP, `LoginAttemptLimiter` caps **failed** logins per account (`RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR`, default 20/hour, key = integer `organization_id` + trimmed lower-case e-mail): once reached, login answers `429` with `Retry-After` until the hour window expires, even with the correct password. Only failures count; a successful login clears the counter (SEC-003). The organization ID is normalized in every limiter key, so `"1"`, `"+1"` and `"01"` share one bucket (SEC-008).
+- `/password/forgot` and `/password/reset` use their own `password-reset` limiter: `RATE_LIMIT_PASSWORD_RESET_PER_MINUTE` (default 5) per IP + organization + e-mail and `RATE_LIMIT_PASSWORD_RESET_PER_IP_PER_HOUR` (default 60) per IP. Reset requests never consume the login budget, so they cannot lock an account out of login (security audit 2026-11-30).
 - Login always runs exactly one `Hash::check` (against a cached dummy hash when the account does not exist or has no password), so response time does not reveal whether an account exists.
 - Successful and failed attempts are logged with outcome, user ID when known, organization, IP, and a hash of the declared identity. Passwords and bearer tokens are never logged.
 - Tokens receive `expires_at` from `BEARER_TOKEN_EXPIRATION_MINUTES`; expired tokens and tokens belonging to inactive users are rejected.
@@ -83,13 +91,15 @@ Security behavior:
 ### API abuse protection and deployment security
 
 - Payment callbacks use the `callbacks` limiter, keyed by IP, declared `X-Organization-Id`, and `X-Provider-Id` or the callback `external_reference`.
-- Financial aggregation/export and dynamic segment member evaluation use the stricter `expensive` limiter, keyed by IP, authenticated organization, and authenticated user ID. The public `GET /api/organizations/by-url` lookup reuses the same `expensive` limiter; since it is called unauthenticated, it is effectively keyed by IP alone (organization and identity fall back to `none`/`anonymous`).
+- Report reads (`GET /api/reports/attendance`, `/financial`, `/service-expirations`, `/financial/receivables`, `/event-participation`, `/financial-documents`) use the `reports` limiter (`RATE_LIMIT_REPORTS_PER_MINUTE`, default 60, keyed by IP, organization and user), so a reports screen loading several reports does not exhaust the export budget (PERF-009).
+- Exports (report exports, financial-document ZIP, financial export jobs), GDPR exports, rectification, campaign preview/schedule and dynamic segment member evaluation keep the stricter `expensive` limiter, keyed by IP, authenticated organization, and authenticated user ID.
+- The public `GET /api/organizations/slug/{slug}` and `GET /api/organizations/by-url` lookups use the IP-based `public-lookup` limiter (`RATE_LIMIT_PUBLIC_LOOKUP_PER_MINUTE`, default 60).
 - A rate-limit rejection returns HTTP `429`; it does not create payments, exports, audit records, notifications, or other business side effects.
 - `SecurityHeaders` adds HSTS on HTTPS plus content-type, frame, referrer, and permissions protections. Explicit proxy addresses are read from `TRUSTED_PROXIES` so HTTPS and client-IP detection remain trustworthy.
 - Production requirements for HTTPS-only ingress, secure cookies, secret management and branch access through VPN are mandatory and documented in `docs/deployment-security.md`.
 - Relevant implementation files are `AppServiceProvider`, `SecurityHeaders`, `bootstrap/app.php`, `routes/payment.php`, and `routes/reporting.php`; no new database table is introduced by these controls.
 
-The project also supports `GET /api/organizations/slug/{slug}` and `GET /api/organizations/by-url?url=...` to resolve organization details before login — the former by slug, the latter by the full frontend origin the request came from (case-insensitive, tolerant of a trailing slash, matched via `LOWER()` comparisons against both the trailing-slash and no-trailing-slash forms so it stays portable between SQLite tests and MySQL). Both lookups are throttled with the `expensive` limiter and return only `PublicOrganizationResource` (`id`, `slug`, `url`, `name`): banking/fiscal data (`cont`, `bank`, `cui`, `capital`, address) and the receipt/invoice/bill counters are never exposed without authentication (security audit 2026-11-29).
+The project also supports `GET /api/organizations/slug/{slug}` and `GET /api/organizations/by-url?url=...` to resolve organization details before login — the former by slug, the latter by the full frontend origin the request came from (case-insensitive, tolerant of a trailing slash, matched via `LOWER()` comparisons against both the trailing-slash and no-trailing-slash forms so it stays portable between SQLite tests and MySQL). Both lookups are throttled with the IP-based `public-lookup` limiter and return only `PublicOrganizationResource` (`id`, `slug`, `url`, `name`): banking/fiscal data (`cont`, `bank`, `cui`, `capital`, address) and the receipt/invoice/bill counters are never exposed without authentication (security audit 2026-11-29).
 
 Other abuse controls (security audit 2026-11-29):
 
@@ -165,6 +175,7 @@ Main routes:
 Functional behavior:
 
 - Users can be listed, filtered by search, viewed, created, updated, and deleted.
+- `GET /api/users/search/user-code?search=...` (`users.view`) applies the same organization, location (`LocationAccessScope`) and instructor (`InstructorScope::members`) scopes as the other member lists (SEC-004, audit 2026-11-30; it used to bypass the location scope). A `search` shorter than 3 characters returns an empty page, `%`/`_` are matched literally, and rows use the minimal `UserCodeSearchResource` (`id, user_code, first_name, last_name, active, active_grade {id,name}, active_services [{id,name}], has_active_service`): no e-mail, phone, push token, groups or service history.
 - List filters (`GET /api/users`, `/api/clients`, `/api/administrators`, all via `UserController::userList()` + `ListUsersRequest`; optional, combined with AND, on top of the organization and location scopes; invalid values → 422; pagination unchanged):
   - `active=0|1` — `users.active`.
   - `has_active_service=0|1` — has / has no active service. "Active" is the same definition as `User::activeServices()` after `ServiceLifecycleService::refresh()`, evaluated in SQL by `ServiceLifecycleService::constrainToEffectivelyActive()` without writing statuses: service `is_active`, not soft-deleted, visible to the organization; assignment status `active`/`reserved` (or `suspended` with `resume_at <= now`), `start_date` null or reached, `expires_at` null or `now <= expires_at + grace_period_days`, and `accesses_used < max_accesses` when `max_accesses` is set (so `max_accesses = 0` counts as consumed, as in `refresh()`).
@@ -230,6 +241,8 @@ Functional behavior:
 - **Privilege escalation guard** (`App\Users\Support\PrivilegeGuard`, `User::rightNames()`; security audit 2026-11-29). Effective rights = rights of the user's groups minus rights disabled for the organization; `profile.view` is a baseline every actor holds.
   - User create/update (`/users`, `/clients`, `/administrators`): `group_ids` may only contain groups whose rights the actor holds → otherwise `422` on `group_ids`.
   - User update / delete and admin GDPR rectification of a user who holds rights the actor lacks → `422` on `user` (update) or `403` (delete, `PATCH /users/{user}/privacy/rectification`). This blocks taking over an administrator through `password`/`email`/`active`.
+  - GDPR administrative consent (`POST /users/{user}/privacy/consents`), erasure request (`POST /users/{user}/privacy/erasure-requests`) and erasure processing (`POST /privacy/requests/{id}/process`, checked against the request's subject) answer `403` when the target holds rights the actor lacks: erasure is irreversible (SEC-005, audit 2026-11-30).
+  - Changing one's **own** e-mail or password through `PATCH /users/{self}` or `/administrators/{self}` requires `current_password` (verified) → otherwise `422` on `current_password`. Same for an own e-mail change through `PATCH /users/{self}/privacy/rectification`. A stolen bearer token alone can no longer redirect password resets or replace the password (SEC-006). Updates that do not change e-mail/password need no password.
   - An actor cannot change their own groups (`group_ids` different from the current set → `422`; sending the unchanged set is accepted).
   - Group create/update: `right_ids` may only contain rights the actor holds → `422`. Updating or deleting a group that currently carries rights the actor lacks → `422` on `group` (update) / `403` (delete).
   - Tests: `tests/Feature/PrivilegeEscalationTest.php`.
@@ -412,7 +425,7 @@ Grade order and exams (`app/Users/Services/GradeExamService.php`):
 - The previous grade is the non-deleted grade with the next lower `position`. `GradeExamService::currentGradeRows()` (also used by `GET /grades/{grade}/users`) selects each member's current award.
 - `GET /grades/{grade}/candidates` (`grades.view`/`grades.manage`, paginated, `search`, `per_page` ≤ 200): active members whose current grade is the previous grade; for the first grade, club members (no rights other than `profile.view`) without any grade. Rows: `id, first_name, last_name, user_code, email, current_grade {id,name}, current_grade_obtained_at, attendances_since` (attended participations with `occurrence_date` ≥ that date, one grouped query per page), `eligible`, `missing: ('months'|'attendances')[]`, `missing_amounts {months?, attendances?}`. Response envelope: `{data, meta: {current_page, last_page, per_page, total}}`.
 - `POST /grades/{grade}/assign` (`grades.manage`, `AssignGradeRequest`): `{user_ids (1..300, distinct), obtained_at ≤ today, description?}` creates every `UserGrade` in one transaction with `created_by` = actor; ids outside the organization/locations/instructor scope → 422 `user_ids.N` and nothing is written. Returns 201 with the created `UserGradeResource` list.
-- `POST /api/event-occurrences/{occurrence}/participants/bulk`
+- `POST /api/event-occurrences/{occurrence}/participants/bulk` — `user_ids` 1..200 (distinct; existence checked with one query for the array). Eligibility (active services via `ServiceLifecycleService::constrainToEffectivelyActive()`, training-group membership) is evaluated for all users at once by `EventEligibilityService::evaluateUsersForEvent()`, in a constant number of queries and without write-on-read lifecycle refreshes. With `apply_to_future_occurrences`, registrations and capacity are read once per future occurrence and only users whose access was consumed are re-evaluated (PERF-001, audit 2026-11-30; tests `EventParticipantBulkQueryCountTest`, `EventEligibilityBatchTest`). Per-user cost that remains: the pivot insert with its `event.attached` notification hook and, for eligible users of service-gated events, the transactional access consumption.
 - `POST /api/event-occurrences/{occurrence}/participants`
 - `PUT/PATCH /api/event-occurrences/{occurrence}/participants/{user}`
 - `DELETE /api/event-occurrences/{occurrence}/participants/{user}`
@@ -436,8 +449,8 @@ Functional behavior:
 - Quick add lists eligible users for a selected occurrence through `GET /api/event-occurrences/{occurrence}/eligible-participants`; the list excludes existing participants and applies active-service requirements before returning results. Multiple selected users can be attached atomically through `POST /api/event-occurrences/{occurrence}/participants/bulk`.
 - Participant status can be managed.
 - When schedule changes or an inactive event resumes, notifications are dispatched to affected participants.
-- `PATCH /api/event-occurrences/{occurrence}/cancel` cancels a single occurrence (requires `events.manage`). It rejects with `400` when the occurrence is already `cancelled` or `completed`. On success it sets `status` to `cancelled`, stores the optional `reason` (`CancelEventOccurrenceRequest`, string ≤ 500, trimmed, blank → null) as `cancellation_reason` (exposed by `EventOccurrenceResource`) and, after the transaction commits, dispatches `NotificationRequested` with type `occurrence.cancelled` to every participant whose pivot status on that occurrence is `registered` or `attended`, using an idempotent `event_key` of `occurrence.cancelled:{occurrence_id}:{updated_at_timestamp}` and payload `{event, date (d.m.Y), time (H:i), reason}`; the template is `Ședința pentru :event din :date, ora :time, a fost anulată. :reason` (the rendered text is trimmed, so no reason leaves no trailing space). The endpoint explicitly checks that the occurrence belongs to the caller's organization (`404` otherwise) rather than relying solely on the model's global scope, since route-model binding resolves before the bearer-token auth middleware runs and can't rely on `Auth::user()` for scoping.
-- `GET/PATCH/DELETE /api/events/{event}` (show, update, destroy) likewise perform an explicit organization check on the bound `Event` before acting, for the same route-model-binding-before-auth reason; cross-organization access returns `404`.
+- `PATCH /api/event-occurrences/{occurrence}/cancel` cancels a single occurrence (requires `events.manage`). It rejects with `400` when the occurrence is already `cancelled` or `completed`. On success it sets `status` to `cancelled`, stores the optional `reason` (`CancelEventOccurrenceRequest`, string ≤ 500, trimmed, blank → null) as `cancellation_reason` (exposed by `EventOccurrenceResource`) and, after the transaction commits, dispatches `NotificationRequested` with type `occurrence.cancelled` to every participant whose pivot status on that occurrence is `registered` or `attended`, using an idempotent `event_key` of `occurrence.cancelled:{occurrence_id}:{updated_at_timestamp}` and payload `{event, date (d.m.Y), time (H:i), reason}`; the template is `Ședința pentru :event din :date, ora :time, a fost anulată. :reason` (the rendered text is trimmed, so no reason leaves no trailing space). The endpoint explicitly checks that the occurrence belongs to the caller's organization (`404` otherwise) rather than relying solely on the model's global scope (historically binding resolved before bearer authentication; since the SEC-001 fix authentication runs first, and the explicit check stays as defence in depth).
+- `GET/PATCH/DELETE /api/events/{event}` (show, update, destroy) likewise perform an explicit organization check on the bound `Event` before acting (defence in depth, see SEC-001 above); cross-organization access returns `404`.
 
 Quick add API details:
 
@@ -852,7 +865,7 @@ Endpoint-uri self-service, disponibile oricărui utilizator autentificat:
 
 - `GET /api/me/privacy/data` întoarce profilul propriu și istoricul consimțămintelor;
 - `POST /api/me/privacy/exports` creează o cerere și pune în coadă exportul propriu;
-- `PATCH /api/me/privacy/rectification` rectifică numele, telefonul sau e-mailul propriu; schimbarea e-mailului (valoare diferită de cea curentă, case-insensitive) cere `current_password` corect, altfel `422` pe `current_password`;
+- `PATCH /api/me/privacy/rectification` rectifică numele, telefonul sau e-mailul propriu; schimbarea e-mailului (valoare diferită de cea curentă, case-insensitive) cere `current_password` corect, altfel `422` pe `current_password`. Aceeași regulă se aplică și pe `PATCH /api/users/{self}/privacy/rectification` (operatorul își schimbă propriul e-mail prin ruta administrativă; SEC-006);
 - `POST /api/me/privacy/consents` adaugă un eveniment de acord sau retragere;
 - `POST /api/me/privacy/erasure-requests` înregistrează o cerere de ștergere;
 - `GET /api/privacy/exports/{export}` întoarce statusul și, pentru un export gata și neexpirat, linkul temporar semnat;
@@ -863,7 +876,7 @@ Endpoint-uri administrative:
 - `GET /api/users/{user}/privacy/data` și `POST /api/users/{user}/privacy/exports` cer dreptul `gdpr.export`;
 - `PATCH /api/users/{user}/privacy/rectification`, `POST /api/users/{user}/privacy/consents`, `POST /api/users/{user}/privacy/erasure-requests` și `POST /api/privacy/requests/{gdprRequest}/process` cer dreptul `gdpr.process`;
 - toate verifică explicit că utilizatorul, cererea sau exportul aparține organizației operatorului; accesul cross-tenant răspunde cu 404.
-- rectificarea administrativă a unui utilizator cu drepturi pe care operatorul nu le are răspunde `403` (vezi „Privilege escalation guard”).
+- rectificarea administrativă, consimțământul administrativ, cererea de ștergere și procesarea ștergerii pentru un utilizator cu drepturi pe care operatorul nu le are răspund `403` (vezi „Privilege escalation guard”; SEC-005).
 
 Răspunsul rectificării conține doar profilul (`id`, `user_code`, `first_name`, `last_name`, `phone`, `email`, `active`, `created_at`, `updated_at`), nu modelul brut (fără `push_token`, `notification_consents`). La orice schimbare de e-mail — prin rectificare GDPR sau prin `PATCH /api/users|clients|administrators/{user}` — se pune în coadă `App\Users\Mail\EmailChangedMail` către adresa **veche**, ca titularul să afle de o posibilă preluare a contului (audit de securitate 2026-11-29; teste în `tests/Feature/SecurityHardeningTest.php`).
 
@@ -884,7 +897,7 @@ Există și un flux public de recuperare a parolei pentru useri existenți care 
 - `POST /api/password/forgot` — primește `email` și `organization_id`, caută userul activ pe acea combinație (la fel ca `login`, pentru dezambiguizare multi-tenant) și, dacă există, trimite același tip de e-mail. Răspunde cu un mesaj generic identic indiferent dacă userul a fost găsit, ca să nu permită enumerarea conturilor.
 - `POST /api/password/reset` — primește `email`, `organization_id`, `token` și noua parolă (validată cu `PasswordPolicy`, aleasă după dreptul userului țintă: `administrator` sau `operator`), consumă tokenul și schimbă parola.
 
-Ambele rute sunt publice (fără `auth.bearer`) și throttled cu limiter-ul `login` existent, în `routes/user.php`, lângă `/login`.
+Ambele rute sunt publice (fără `auth.bearer`) și throttled cu limiter-ul dedicat `password-reset` (per IP + organizație + e-mail pe minut și per IP pe oră), separat de `login`, în `routes/user.php`, lângă `/login`. Cererile de resetare nu mai consumă bugetul de login al contului (SEC-003, audit 2026-11-30).
 
 Mecanism de token, separat de brokerul standard Laravel (`password_reset_tokens` e cheiat pe `email`, iar aici e-mailul se poate repeta între organizații, deci nu e sigur pentru multi-tenant):
 

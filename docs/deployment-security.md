@@ -7,9 +7,11 @@ These controls are mandatory for every production deployment:
 * **Cookies and headers:** set `SESSION_SECURE_COOKIE=true`, `SESSION_HTTP_ONLY=true`, `SESSION_SAME_SITE=lax` (or `strict` where possible), and an appropriate `SESSION_DOMAIN`. The application emits HSTS, `nosniff`, frame denial, referrer and permissions headers; the edge must add a beneficiary-approved Content Security Policy.
 * **Secrets:** inject `APP_KEY`, database credentials, callback keys, mail/SMS credentials and other secrets from the platform secret manager. Do not commit them, bake them into images, print them in logs, or reuse them between environments. Define an owner and rotation/revocation runbook.
 * **Branch access:** branches/locations may reach the application and administrative infrastructure only through the corporate VPN, with individual identities, MFA, least-privilege network rules and centrally retained access logs. Do not allow public-IP bypasses.
-* **Authentication:** configure bearer lifetime and the distinct login/callback/expensive endpoint limits using the documented environment variables. Configure operator and administrator password policy values to the beneficiary's approved baseline; non-zero `*_UNCOMPROMISED_THRESHOLD` values enable compromised-password rejection.
+* **Authentication:** configure bearer lifetime and the distinct login / password-reset / callback / reports / expensive / public-lookup endpoint limits using the documented environment variables (`RATE_LIMIT_*` in `.env.example`). `RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR` counts failed logins only. Configure operator and administrator password policy values to the beneficiary's approved baseline; non-zero `*_UNCOMPROMISED_THRESHOLD` values enable compromised-password rejection.
 
-After changing a password or suspending a user, all bearer sessions are revoked automatically. During a security incident, the response workflow must call `BearerTokenService::revokeAll($user)`, rotate affected secrets and preserve sanitized authentication logs.
+* **Dependencies:** CI (`.github/workflows/ci.yml`) runs `composer audit --locked` on every push/PR and weekly; Dependabot (`.github/dependabot.yml`) proposes Composer and GitHub Actions updates. Do not deploy with open advisories without a documented exception.
+
+After changing a password or suspending a user, all bearer sessions are revoked automatically. During a security incident, the response workflow must call `BearerTokenService::revokeAll($user)`, rotate affected secrets and preserve sanitized authentication logs. For suspected cross-tenant access, `php artisan security:cross-tenant-writes` lists audited writes whose actor belongs to another organization than the record (SEC-001 incident review).
 
 ## Queue and scheduler
 
