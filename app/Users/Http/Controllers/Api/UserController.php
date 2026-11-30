@@ -2,7 +2,6 @@
 
 namespace App\Users\Http\Controllers\Api;
 
-use App\Users\Support\Pagination;
 use App\Events\Http\Resources\EventOccurrenceResource;
 use App\Events\Support\InstructorScope;
 use App\Notifications\Events\NotificationRequested;
@@ -16,6 +15,7 @@ use App\Users\Http\Requests\SyncUserServicesRequest;
 use App\Users\Http\Requests\UpdateUserRequest;
 use App\Users\Http\Resources\ActivityResource;
 use App\Users\Http\Resources\UserResource;
+use App\Users\Mail\EmailChangedMail;
 use App\Users\Mail\PasswordSetupMail;
 use App\Users\Models\AuditLog;
 use App\Users\Models\GdprRequest;
@@ -25,6 +25,8 @@ use App\Users\Models\UserDocument;
 use App\Users\Services\BusinessActivityLogger;
 use App\Users\Services\GdprErasureService;
 use App\Users\Services\OrganizationAccessService;
+use App\Users\Support\Pagination;
+use App\Users\Support\PrivilegeGuard;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -32,9 +34,6 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use App\Users\Support\PrivilegeGuard;
-use App\Users\Mail\EmailChangedMail;
-
 
 class UserController extends Controller
 {
@@ -104,6 +103,10 @@ class UserController extends Controller
 
         // Total of the list before search/filters, so the UI can show "N of TOTAL".
         $scopeTotal = (clone $scoped)->count();
+        // Without search or filters the paginated total is the same number: reuse it
+        // instead of running the (scope-heavy) COUNT query a second time.
+        $unfiltered = $request->string('search')->isEmpty()
+            && array_diff_key($request->validated(), ['sort' => true]) === [];
 
         $users = $scoped
             ->with($this->userRelationsForResponse($request->user()?->organization_id))
@@ -120,7 +123,7 @@ class UserController extends Controller
             })
             ->tap(fn ($query) => $this->applyListFilters($query, $request))
             ->tap(fn ($query) => $this->applyListSort($query, $request->validated('sort', 'name')))
-            ->paginate(Pagination::perPage($request, 15));
+            ->paginate(Pagination::perPage($request, 15), total: $unfiltered ? $scopeTotal : null);
 
         return UserResource::collection($users)->additional(['meta' => ['scope_total' => $scopeTotal]]);
     }
@@ -184,7 +187,7 @@ class UserController extends Controller
             $expiredDocument = fn ($query) => $query
                 ->where('user_documents.status', UserDocument::STATUS_ACTIVE)
                 ->whereNotNull('user_documents.expires_at')
-                ->whereDate('user_documents.expires_at', '<', $now->toDateString());
+                ->whereDateIndexed('user_documents.expires_at', '<', $now->toDateString());
 
             (bool) (int) $filters['document_expired']
                 ? $query->whereHas('documents', $expiredDocument)
@@ -513,8 +516,8 @@ class UserController extends Controller
             ->where('organization_id', $request->user()->organization_id)
             ->where('subject_user_id', $user->id)
             ->when($validated['type'] ?? null, fn ($query, $type) => $query->where('event_type', $type))
-            ->when($validated['from'] ?? null, fn ($query, $from) => $query->whereDate('created_at', '>=', $from))
-            ->when($validated['to'] ?? null, fn ($query, $to) => $query->whereDate('created_at', '<=', $to))
+            ->when($validated['from'] ?? null, fn ($query, $from) => $query->whereDateIndexed('created_at', '>=', $from))
+            ->when($validated['to'] ?? null, fn ($query, $to) => $query->whereDateIndexed('created_at', '<=', $to))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->paginate($validated['per_page'] ?? 15);

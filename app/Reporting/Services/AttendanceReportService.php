@@ -43,10 +43,10 @@ class AttendanceReportService
             ->whereNull('events.deleted_at');
 
         if (isset($filters['from'])) {
-            $query->whereDate('event_occurrences.occurrence_date', '>=', $filters['from']);
+            $query->whereDateIndexed('event_occurrences.occurrence_date', '>=', $filters['from']);
         }
         if (isset($filters['to'])) {
-            $query->whereDate('event_occurrences.occurrence_date', '<=', $filters['to']);
+            $query->whereDateIndexed('event_occurrences.occurrence_date', '<=', $filters['to']);
         }
         foreach (['location_id', 'category_id', 'instructor_id'] as $filter) {
             if (isset($filters[$filter])) {

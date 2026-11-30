@@ -249,12 +249,12 @@ class EventController extends Controller
 
         DB::transaction(function () use ($event): void {
             $event->occurrences()
-                ->whereDate('occurrence_date', '>=', now()->toDateString())
+                ->whereDateIndexed('occurrence_date', '>=', now()->toDateString())
                 ->doesntHave('participants')
                 ->delete();
 
             $event->occurrences()
-                ->whereDate('occurrence_date', '>=', now()->toDateString())
+                ->whereDateIndexed('occurrence_date', '>=', now()->toDateString())
                 ->whereHas('participants')
                 ->update(['status' => 'cancelled']);
 

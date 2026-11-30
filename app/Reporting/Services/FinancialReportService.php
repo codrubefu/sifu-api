@@ -19,14 +19,45 @@ class FinancialReportService
         60 => '31-60',
     ];
 
+    /**
+     * Segment members resolved during the current public call, keyed by
+     * "organization:segment": one report touches them from several builders.
+     *
+     * @var array<string, array<int, int>>
+     */
+    private array $segmentMemberIdsCache = [];
+
     public function __construct(private readonly SegmentService $segments) {}
 
     public function aggregate(int $organizationId, array $filters): array
     {
+        $this->segmentMemberIdsCache = [];
         $payments = $this->payments($organizationId, $filters);
         $confirmed = (clone $payments)->where('payments.status', Payment::STATUS_CONFIRMED);
-        $confirmedTotal = (float) (clone $confirmed)->sum('payments.amount');
-        $refundedTotal = (float) (clone $payments)->where('payments.status', Payment::STATUS_REFUNDED)->sum('payments.amount');
+
+        // Every payment total of the report in one pass over the filtered payments,
+        // instead of one SUM/COUNT query per figure.
+        $paymentTotals = (clone $payments)->toBase()->selectRaw(
+            'COUNT(*) as payments_count,
+            COALESCE(SUM(CASE WHEN payments.status = ? THEN payments.amount END), 0) as confirmed_total,
+            COALESCE(SUM(CASE WHEN payments.status = ? THEN payments.amount END), 0) as refunded_total,
+            COALESCE(SUM(CASE WHEN payments.status = ? AND payments.model_type = ? THEN payments.amount END), 0) as service_revenue,
+            COALESCE(SUM(CASE WHEN payments.status = ? AND payments.model_type = ? THEN payments.amount END), 0) as event_revenue,
+            COALESCE(SUM(CASE WHEN payments.status = ? AND payments.payment_type_id = ? THEN payments.amount END), 0) as bank_total,
+            COALESCE(SUM(CASE WHEN payments.status = ? AND payments.payment_type_id = ? AND payments.reconciled_at IS NOT NULL THEN payments.amount END), 0) as bank_reconciled,
+            COALESCE(SUM(CASE WHEN payments.status = ? AND payments.payment_type_id = ? AND payments.reconciled_at IS NULL THEN payments.amount END), 0) as bank_unreconciled',
+            [
+                Payment::STATUS_CONFIRMED,
+                Payment::STATUS_REFUNDED,
+                Payment::STATUS_CONFIRMED, Payment::MODEL_TYPE_SERVICE_USER,
+                Payment::STATUS_CONFIRMED, Payment::MODEL_TYPE_EVENT_OCCURRENCE_USER,
+                Payment::STATUS_CONFIRMED, Payment::TYPE_BANK_TRANSFER,
+                Payment::STATUS_CONFIRMED, Payment::TYPE_BANK_TRANSFER,
+                Payment::STATUS_CONFIRMED, Payment::TYPE_BANK_TRANSFER,
+            ],
+        )->first();
+        $confirmedTotal = (float) $paymentTotals->confirmed_total;
+        $refundedTotal = (float) $paymentTotals->refunded_total;
 
         $assignments = DB::table('service_user as su')
             ->join('services as s', 's.id', '=', 'su.service_id')
@@ -47,12 +78,10 @@ class FinancialReportService
                 ->whereColumn('lu.user_id', 'member.id')->where('lu.location_id', $filters['location_id']));
         }
         $serviceInvoiced = (float) (clone $assignments)->sum('s.price');
-        $serviceRevenue = (float) (clone $confirmed)
-            ->where('payments.model_type', Payment::MODEL_TYPE_SERVICE_USER)->sum('payments.amount');
+        $serviceRevenue = (float) $paymentTotals->service_revenue;
         $eventObligations = $this->eventObligations($organizationId, $filters);
         $eventInvoiced = $eventObligations ? (float) (clone $eventObligations)->sum('e.payment_amount') : 0.0;
-        $eventRevenue = (float) (clone $confirmed)
-            ->where('payments.model_type', Payment::MODEL_TYPE_EVENT_OCCURRENCE_USER)->sum('payments.amount');
+        $eventRevenue = (float) $paymentTotals->event_revenue;
         $invoiced = $serviceInvoiced + $eventInvoiced;
         $paid = $serviceRevenue + $eventRevenue;
 
@@ -74,10 +103,8 @@ class FinancialReportService
                 ->map(fn ($row) => ['period' => $row->period, 'total' => (float) $row->total])->all();
         }
 
-        $bank = (clone $confirmed)->where('payments.payment_type_id', Payment::TYPE_BANK_TRANSFER);
-
         return [
-            'totals' => ['confirmed' => $confirmedTotal, 'refunded' => $refundedTotal, 'net' => $confirmedTotal - $refundedTotal, 'count' => (clone $payments)->count()],
+            'totals' => ['confirmed' => $confirmedTotal, 'refunded' => $refundedTotal, 'net' => $confirmedTotal - $refundedTotal, 'count' => (int) $paymentTotals->payments_count],
             'revenue_by_period' => $revenue,
             $groupBy === 'service_type' ? 'revenue_by_service_type' : 'revenue_by_service' => $serviceBreakdown,
             'receivables' => [
@@ -91,15 +118,17 @@ class FinancialReportService
             ],
             'renewals' => $renewals,
             'bank_reconciliation' => [
-                'total' => (float) (clone $bank)->sum('payments.amount'),
-                'reconciled' => (float) (clone $bank)->whereNotNull('payments.reconciled_at')->sum('payments.amount'),
-                'unreconciled' => (float) (clone $bank)->whereNull('payments.reconciled_at')->sum('payments.amount'),
+                'total' => (float) $paymentTotals->bank_total,
+                'reconciled' => (float) $paymentTotals->bank_reconciled,
+                'unreconciled' => (float) $paymentTotals->bank_unreconciled,
             ],
         ];
     }
 
     public function rows(int $organizationId, array $filters): array
     {
+        $this->segmentMemberIdsCache = [];
+
         return $this->payments($organizationId, $filters)->orderBy('paid_at')->get([
             'id', 'paid_at', 'first_name', 'last_name', 'amount', 'status', 'payment_type_id',
             'model_type', 'model_id', 'admin_id', 'location_id', 'bank_reference', 'reconciled_at',
@@ -119,6 +148,7 @@ class FinancialReportService
      */
     public function receivableRows(int $organizationId, array $filters): array
     {
+        $this->segmentMemberIdsCache = [];
         $confirmedPayments = DB::table('payments')
             ->select('model_id')
             ->selectRaw('SUM(amount) as paid_amount')
@@ -339,8 +369,12 @@ class FinancialReportService
                 $query->where("payments.{$filter}", $filters[$filter]);
             }
         }
-        if (isset($filters['from'])) $query->where('payments.paid_at', '>=', $filters['from'].' 00:00:00');
-        if (isset($filters['to'])) $query->where('payments.paid_at', '<=', $filters['to'].' 23:59:59');
+        if (isset($filters['from'])) {
+            $query->where('payments.paid_at', '>=', $filters['from'].' 00:00:00');
+        }
+        if (isset($filters['to'])) {
+            $query->where('payments.paid_at', '<=', $filters['to'].' 23:59:59');
+        }
         if (isset($filters['service_type'])) {
             $query->where('payments.model_type', Payment::MODEL_TYPE_SERVICE_USER)
                 ->whereExists(fn ($q) => $q->selectRaw('1')->from('service_user as su')
@@ -366,6 +400,7 @@ class FinancialReportService
                     ->whereExists(fn ($q) => $q->selectRaw('1')->from('event_occurrence_user as segment_eou')
                         ->whereColumn('segment_eou.id', 'payments.model_id')->whereIn('segment_eou.user_id', $memberIds))));
         }
+
         return $query;
     }
 
@@ -501,7 +536,7 @@ class FinancialReportService
         return match (DB::connection()->getDriverName()) {
             'mysql', 'mariadb' => "DATE_FORMAT(payments.paid_at, '%Y-%m')",
             'pgsql' => "to_char(payments.paid_at, 'YYYY-MM')",
-            'sqlsrv' => "CONVERT(varchar(7), payments.paid_at, 120)",
+            'sqlsrv' => 'CONVERT(varchar(7), payments.paid_at, 120)',
             default => "strftime('%Y-%m', payments.paid_at)",
         };
     }
@@ -511,7 +546,9 @@ class FinancialReportService
         if (! isset($filters['segment_id'])) {
             return null;
         }
-        $segment = Segment::query()->where('organization_id', $organizationId)->findOrFail($filters['segment_id']);
-        return $this->segments->members($segment)->pluck('users.id')->all();
+
+        return $this->segmentMemberIdsCache[$organizationId.':'.$filters['segment_id']] ??= $this->segments->members(
+            Segment::query()->where('organization_id', $organizationId)->findOrFail($filters['segment_id'])
+        )->pluck('users.id')->all();
     }
 }

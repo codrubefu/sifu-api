@@ -26,7 +26,10 @@ class FinancialReportingTest extends TestCase
         $this->withToken($token)->getJson('/api/reports/financial?from=2026-07-01&to=2026-07-31')
             ->assertOk()->assertJsonPath('data.totals.confirmed', 140)
             ->assertJsonPath('data.totals.net', 130)
+            ->assertJsonPath('data.totals.refunded', 10)
+            ->assertJsonPath('data.totals.count', 3)
             ->assertJsonPath('data.revenue_by_period.0.period', '2026-07')
+            ->assertJsonPath('data.bank_reconciliation.total', 140)
             ->assertJsonPath('data.bank_reconciliation.reconciled', 100)
             ->assertJsonPath('data.bank_reconciliation.unreconciled', 40);
     }

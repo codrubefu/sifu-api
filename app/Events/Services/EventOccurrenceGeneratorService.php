@@ -36,7 +36,7 @@ class EventOccurrenceGeneratorService
     private function regenerateFutureOpenOccurrencesUnchecked(Event $event): void
     {
         $event->occurrences()
-            ->whereDate('occurrence_date', '>=', now()->toDateString())
+            ->whereDateIndexed('occurrence_date', '>=', now()->toDateString())
             ->doesntHave('participants')
             ->delete();
 

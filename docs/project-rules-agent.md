@@ -211,6 +211,7 @@ Rules:
 
 - User-facing list/detail queries should preserve location filtering unless intentionally bypassed.
 - `withoutGlobalScope(LocationAccessScope::class)` should be rare and justified, as in user-code search.
+- `LocationAccessScope` must stay pure SQL (subqueries on `location_user`): do not reintroduce a PHP-side lookup of the caller's locations, it adds a round trip to every `User` query, eager loads included.
 - When adding user-related queries, check whether location isolation applies.
 
 ## Validation Rules
@@ -252,6 +253,12 @@ Rules:
 - Use soft deletes where existing module behavior expects restore/delete lifecycle.
 - For SQLite test compatibility, avoid migration operations that behave differently without checking tests.
 - If removing columns, update tests, factories, seeders, OpenAPI schemas, and docs in the same change.
+- Do not use `whereDate()` for filters: it wraps the column in `DATE()` and MySQL cannot use an index. Use the `whereDateIndexed($column, [$operator,] $date)` query-builder macro (registered in `AppServiceProvider`; same semantics, operators `=`, `>=`, `>`, `<`, `<=`), which compares the raw column against day boundaries.
+- Avoid repeating identical aggregate queries in one request (compute once, pass along); prefer one grouped query over one `COUNT` per status.
+- Composite indexes for hot read paths live in `2026_12_02_000001_add_query_performance_indexes` (payments org/status/paid_at and model, audit_logs org/created_at, event_occurrences org/date, users org/name, location_user and group_user by user, service_user status/expires_at). Check them before adding overlapping indexes.
+- `personal_access_tokens.last_used_at` is refreshed at most once per minute per token (not on every request).
+- Report totals over the same filtered set belong in one conditional-aggregate query (`SUM(CASE WHEN ... THEN amount END)`), not one `sum()` per figure; see `FinancialReportService::aggregate()`.
+- Full audit, query-count baseline and open index recommendations: `docs/database-performance-audit.md`.
 
 Important current schema notes:
 

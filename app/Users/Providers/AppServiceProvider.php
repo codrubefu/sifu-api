@@ -9,13 +9,17 @@ use App\Notifications\Mail\RateLimitedMailManager;
 use App\Notifications\Queue\SignalSafeWorker;
 use App\Users\Services\OrganizationAccessService;
 use App\Users\Services\OrganizationSubscriptionService;
+use DateTimeInterface;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Worker;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Testing\Fakes\MailFake;
+use InvalidArgumentException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -46,6 +50,8 @@ class AppServiceProvider extends ServiceProvider
     {
         Event::listen(NotificationRequested::class, QueueNotificationDeliveries::class);
 
+        $this->registerIndexedDateMacro();
+
         RateLimiter::for('login', fn (Request $request) => [
             Limit::perMinute(config('security.rate_limits.login_per_minute'))
                 ->by($this->rateLimitKey($request, (string) $request->input('email'))),
@@ -57,6 +63,35 @@ class AppServiceProvider extends ServiceProvider
             ->by($this->rateLimitKey($request, (string) ($request->header('X-Provider-Id') ?: $request->input('external_reference')))));
         RateLimiter::for('expensive', fn (Request $request) => Limit::perMinute(config('security.rate_limits.expensive_per_minute'))
             ->by($this->rateLimitKey($request, (string) ($request->user()?->getAuthIdentifier() ?: $request->input('email')))));
+    }
+
+    /**
+     * `whereDateIndexed($column, [$operator,] $date)` has the same meaning as
+     * `whereDate()`, but compares the raw column against day boundaries instead
+     * of wrapping it in DATE(), so MySQL can use an index on the column. It works
+     * for DATE and DATETIME columns (and SQLite's string storage of both).
+     */
+    private function registerIndexedDateMacro(): void
+    {
+        QueryBuilder::macro('whereDateIndexed', function (string $column, mixed $operator, mixed $value = null): QueryBuilder {
+            /** @var QueryBuilder $this */
+            if (func_num_args() === 2) {
+                [$value, $operator] = [$operator, '='];
+            }
+
+            $day = ($value instanceof DateTimeInterface ? Carbon::instance($value) : Carbon::parse((string) $value))->startOfDay();
+            $start = $day->toDateString();
+            $next = $day->copy()->addDay()->toDateString();
+
+            return match ($operator) {
+                '=' => $this->where($column, '>=', $start)->where($column, '<', $next),
+                '>=' => $this->where($column, '>=', $start),
+                '>' => $this->where($column, '>=', $next),
+                '<' => $this->where($column, '<', $start),
+                '<=' => $this->where($column, '<', $next),
+                default => throw new InvalidArgumentException("Unsupported operator [{$operator}] for whereDateIndexed."),
+            };
+        });
     }
 
     private function rateLimitKey(Request $request, string $identity): string

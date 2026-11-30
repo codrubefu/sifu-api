@@ -23,7 +23,7 @@ class SendExpiringServiceSms implements ShouldQueue
         DB::table('service_user')
             ->join('users', 'users.id', '=', 'service_user.user_id')
             ->join('services', 'services.id', '=', 'service_user.service_id')
-            ->whereDate('service_user.expires_at', $targetDate)
+            ->whereDateIndexed('service_user.expires_at', $targetDate)
             ->where('services.is_active', true)
             ->where('users.active', true)
             ->whereNotNull('users.phone')

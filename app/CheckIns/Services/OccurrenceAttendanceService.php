@@ -90,7 +90,7 @@ class OccurrenceAttendanceService
             ->whereIn('user_id', $memberIds)
             ->where('status', 'active')
             ->whereNotNull('expires_at')
-            ->whereDate('expires_at', '<', now()->toDateString())
+            ->whereDateIndexed('expires_at', '<', now()->toDateString())
             ->distinct()
             ->pluck('user_id')
             ->map(fn ($id): int => (int) $id)

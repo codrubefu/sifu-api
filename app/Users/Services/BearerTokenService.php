@@ -38,7 +38,11 @@ class BearerTokenService
             return null;
         }
 
-        $accessToken->forceFill(['last_used_at' => Carbon::now()])->save();
+        // Avoid one UPDATE per API request: refreshing at most once a minute is
+        // precise enough for "last used" bookkeeping.
+        if (! $accessToken->last_used_at || $accessToken->last_used_at->lt(Carbon::now()->subMinute())) {
+            $accessToken->forceFill(['last_used_at' => Carbon::now()])->save();
+        }
 
         return $accessToken;
     }

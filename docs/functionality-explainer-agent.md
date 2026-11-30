@@ -75,6 +75,7 @@ Security behavior:
 - Login always runs exactly one `Hash::check` (against a cached dummy hash when the account does not exist or has no password), so response time does not reveal whether an account exists.
 - Successful and failed attempts are logged with outcome, user ID when known, organization, IP, and a hash of the declared identity. Passwords and bearer tokens are never logged.
 - Tokens receive `expires_at` from `BEARER_TOKEN_EXPIRATION_MINUTES`; expired tokens and tokens belonging to inactive users are rejected.
+- `personal_access_tokens.last_used_at` is refreshed at most once per minute per token (not on every request), to avoid one `UPDATE` per API call. Expiry is unaffected (it uses `expires_at`).
 - Changing a password or changing `active` to false deletes every bearer session for that user. Incident-response code can explicitly call `BearerTokenService::revokeAll()`.
 - `PATCH /api/me/password` applies separate configurable Laravel `Password` policies for operators and administrators, including the compromised-password check, and revokes the calling session on success.
 - Main configuration and tests are `config/security.php` and `tests/Feature/ApiSecurityTest.php`.
@@ -251,6 +252,7 @@ Functional behavior:
 - Location groups organize locations.
 - Users can be attached to locations.
 - Location access can restrict which users/data are visible.
+- `LocationAccessScope` (global scope on `User`): a caller with no locations sees every user; a caller with locations sees users that share at least one of them plus users without any location. The rule is evaluated entirely in SQL inside each users query (no separate lookup of the caller's locations).
 
 ### Services
 
@@ -787,6 +789,7 @@ Observații:
 - Tests currently run through PHP/Laravel, likely inside the Docker `app` service.
 - On Windows host sessions without `php` in PATH or Docker daemon access, tests cannot be run directly.
 - Keep explanations aligned with the current migrations, not older test fixtures or stale comments.
+- Query performance: see `docs/database-performance-audit.md` (findings, indexes added in `2026_12_02_000001_add_query_performance_indexes`, open recommendations). User lists reuse `meta.scope_total` as the paginator total when no search/filter is applied; the financial report computes all payment totals in one conditional-aggregate query.
 
 ## Raportare financiară și segmente dinamice
 

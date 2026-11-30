@@ -21,7 +21,7 @@ class DispatchServiceLifecycleNotifications implements ShouldQueue
         DB::table('service_user')->join('services', 'services.id', '=', 'service_user.service_id')
             ->where('services.is_active', true)
             ->where(function ($query) use ($noticeDate): void {
-                $query->whereDate('service_user.expires_at', $noticeDate)
+                $query->whereDateIndexed('service_user.expires_at', $noticeDate)
                     ->orWhereDate('service_user.expires_at', '<', now()->toDateString());
             })
             ->select('service_user.*', 'services.name as service_name')->orderBy('service_user.id')

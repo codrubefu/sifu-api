@@ -23,6 +23,16 @@ class DashboardService
             ->where('status', Payment::STATUS_CONFIRMED)
             ->whereBetween('paid_at', [$from, $to]);
 
+        // Computed once and reused by several widgets below.
+        $membersByActive = User::query()
+            ->where('organization_id', $organizationId)
+            ->selectRaw('active, COUNT(*) as aggregate')
+            ->groupBy('active')
+            ->pluck('aggregate', 'active');
+        $activeMembers = (int) ($membersByActive[1] ?? 0);
+        $inactiveMembers = (int) ($membersByActive[0] ?? 0);
+        $flaggedServices = $this->flaggedServices($organizationId);
+
         return [
             'filters' => [
                 'from' => $from->toDateString(),
@@ -30,8 +40,8 @@ class DashboardService
                 'group_by' => $groupBy,
             ],
             'stats' => [
-                'active_members' => User::query()->where('organization_id', $organizationId)->where('active', true)->count(),
-                'flagged_services' => $this->flaggedServices($organizationId),
+                'active_members' => $activeMembers,
+                'flagged_services' => $flaggedServices,
                 'total_revenue' => (float) (clone $confirmedPayments)->sum('amount'),
                 'active_locations' => Location::query()
                     ->where('organization_id', $organizationId)
@@ -39,9 +49,9 @@ class DashboardService
                     ->count(),
             ],
             'revenue_by_period' => $this->revenueByPeriod($organizationId, $from, $to, $groupBy),
-            'member_status' => $this->memberStatus($organizationId),
+            'member_status' => $this->memberStatus($organizationId, $activeMembers, $inactiveMembers),
             'activity' => $this->activity($organizationId, $from, $to, $groupBy),
-            'automations' => $this->automations($organizationId),
+            'automations' => $this->automations($organizationId, $flaggedServices),
         ];
     }
 
@@ -74,28 +84,22 @@ class DashboardService
             ->all();
     }
 
-    private function memberStatus(int $organizationId): array
+    private function memberStatus(int $organizationId, int $active, int $inactive): array
     {
-        $active = User::query()->where('organization_id', $organizationId)->where('active', true)->count();
-        $inactive = User::query()->where('organization_id', $organizationId)->where('active', false)->count();
-        $expired = DB::table('service_user as su')
+        // One grouped query instead of one COUNT(DISTINCT) per status.
+        $byStatus = DB::table('service_user as su')
             ->join('services as s', 's.id', '=', 'su.service_id')
             ->where('s.organization_id', $organizationId)
-            ->where('su.status', 'expired')
-            ->distinct('su.user_id')
-            ->count('su.user_id');
-        $suspended = DB::table('service_user as su')
-            ->join('services as s', 's.id', '=', 'su.service_id')
-            ->where('s.organization_id', $organizationId)
-            ->where('su.status', 'suspended')
-            ->distinct('su.user_id')
-            ->count('su.user_id');
+            ->whereIn('su.status', ['expired', 'suspended'])
+            ->groupBy('su.status')
+            ->selectRaw('su.status as status, COUNT(DISTINCT su.user_id) as aggregate')
+            ->pluck('aggregate', 'status');
 
         return [
             ['status' => 'active', 'count' => $active],
             ['status' => 'inactive', 'count' => $inactive],
-            ['status' => 'expired', 'count' => $expired],
-            ['status' => 'suspended', 'count' => $suspended],
+            ['status' => 'expired', 'count' => (int) ($byStatus['expired'] ?? 0)],
+            ['status' => 'suspended', 'count' => (int) ($byStatus['suspended'] ?? 0)],
         ];
     }
 
@@ -120,7 +124,7 @@ class DashboardService
             ->all();
     }
 
-    private function automations(int $organizationId): array
+    private function automations(int $organizationId, int $flaggedServices): array
     {
         return [
             [
@@ -128,7 +132,7 @@ class DashboardService
                 'label' => 'Service expiry notifications',
                 'enabled' => true,
                 'helper' => 'Scheduled daily notification workflow.',
-                'count' => $this->flaggedServices($organizationId),
+                'count' => $flaggedServices,
             ],
             [
                 'key' => 'payment_activation',

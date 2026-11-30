@@ -377,7 +377,7 @@ class EventParticipantController extends Controller
         $futureOccurrences = $occurrence->event->occurrences()
             ->where('id', '!=', $occurrence->id)
             ->where('status', 'scheduled')
-            ->whereDate('occurrence_date', '>=', now()->toDateString())
+            ->whereDateIndexed('occurrence_date', '>=', now()->toDateString())
             ->orderBy('occurrence_date')
             ->get();
 

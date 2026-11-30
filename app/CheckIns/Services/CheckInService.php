@@ -159,7 +159,7 @@ class CheckInService
             ->with(['event.category', 'event.serviceRequirements.service', 'event.instructor'])
             ->withCount('participants')
             ->when($mine, fn ($query) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->forInstructor((int) $actor->id)))
-            ->whereDate('occurrence_date', now()->toDateString())
+            ->whereDateIndexed('occurrence_date', now()->toDateString())
             ->where('status', 'scheduled')
             ->orderBy('start_datetime')
             ->get()
@@ -217,7 +217,7 @@ class CheckInService
         $documentExpired = $member->documents()
             ->where('status', 'active')
             ->whereNotNull('expires_at')
-            ->whereDate('expires_at', '<', now()->toDateString())
+            ->whereDateIndexed('expires_at', '<', now()->toDateString())
             ->exists();
 
         $result = [

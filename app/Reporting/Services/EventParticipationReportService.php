@@ -30,10 +30,10 @@ class EventParticipationReportService
             ]);
 
         if (isset($filters['from'])) {
-            $query->whereDate('occurrence.occurrence_date', '>=', $filters['from']);
+            $query->whereDateIndexed('occurrence.occurrence_date', '>=', $filters['from']);
         }
         if (isset($filters['to'])) {
-            $query->whereDate('occurrence.occurrence_date', '<=', $filters['to']);
+            $query->whereDateIndexed('occurrence.occurrence_date', '<=', $filters['to']);
         }
         if (isset($filters['category_id'])) {
             $query->where('event.category_id', $filters['category_id']);

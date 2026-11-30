@@ -81,10 +81,10 @@ class ServiceExpirationReportService
             $query->where('su.status', $filters['status']);
         }
         if (isset($filters['expires_in_days_from'])) {
-            $query->whereDate('su.expires_at', '>=', now()->addDays($filters['expires_in_days_from'])->toDateString());
+            $query->whereDateIndexed('su.expires_at', '>=', now()->addDays($filters['expires_in_days_from'])->toDateString());
         }
         if (isset($filters['expires_in_days_to'])) {
-            $query->whereDate('su.expires_at', '<=', now()->addDays($filters['expires_in_days_to'])->toDateString());
+            $query->whereDateIndexed('su.expires_at', '<=', now()->addDays($filters['expires_in_days_to'])->toDateString());
         }
 
         return $query;

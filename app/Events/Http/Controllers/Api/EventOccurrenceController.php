@@ -54,8 +54,8 @@ class EventOccurrenceController extends Controller
             ->when(Event::trainingGroupFilterFrom($request), fn ($query, array $groupIds) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->forTrainingGroups($groupIds)))
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')->toString()))
             ->when($request->filled('category_id'), fn ($query) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->where('category_id', $request->integer('category_id'))))
-            ->when($request->filled('date_from'), fn ($query) => $query->whereDate('occurrence_date', '>=', $request->date('date_from')->toDateString()))
-            ->when($request->filled('date_to'), fn ($query) => $query->whereDate('occurrence_date', '<=', $request->date('date_to')->toDateString()))
+            ->when($request->filled('date_from'), fn ($query) => $query->whereDateIndexed('occurrence_date', '>=', $request->date('date_from')->toDateString()))
+            ->when($request->filled('date_to'), fn ($query) => $query->whereDateIndexed('occurrence_date', '<=', $request->date('date_to')->toDateString()))
             ->orderBy('start_datetime')
             ->paginate(Pagination::perPage($request, 200, 500));
 
@@ -95,8 +95,8 @@ class EventOccurrenceController extends Controller
             ->withCount('participants')
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')->toString()))
             ->when($request->filled('event_id'), fn ($query) => $query->where('event_id', $request->integer('event_id')))
-            ->when($request->filled('date_from'), fn ($query) => $query->whereDate('occurrence_date', '>=', $request->date('date_from')->toDateString()))
-            ->when($request->filled('date_to'), fn ($query) => $query->whereDate('occurrence_date', '<=', $request->date('date_to')->toDateString()))
+            ->when($request->filled('date_from'), fn ($query) => $query->whereDateIndexed('occurrence_date', '>=', $request->date('date_from')->toDateString()))
+            ->when($request->filled('date_to'), fn ($query) => $query->whereDateIndexed('occurrence_date', '<=', $request->date('date_to')->toDateString()))
             ->orderBy('start_datetime')
             ->paginate(Pagination::perPage($request, 15));
 
