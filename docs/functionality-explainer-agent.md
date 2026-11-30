@@ -172,7 +172,8 @@ Functional behavior:
   - `grade_id` — current grade (`activeUserGrade`, latest `obtained_at`) equals it; must be a non-deleted grade of the organization (or shared).
   - `location_id` — user attached to that location (organization or shared location).
   - `document_expired=0|1` — has / has no current (`status = active`) document with `expires_at` before today; replaced/deleted documents are ignored.
-  - `sort=name|created_at|-created_at` — `name` (default) is `last_name`, `first_name`; `created_at` ascending / `-created_at` descending, tie-break by `id`.
+  - `sort=name|created_at|-created_at|id|-id` — `name` (default) is `last_name`, `first_name`; `created_at` ascending / `-created_at` descending, tie-break by `id`; `id` / `-id` order by user id.
+  - Response `meta.scope_total` (users, clients, administrators lists): count of users visible to the caller in that list before `search` and filters, so the UI can show "N of TOTAL".
   - The `active_services` relation in list responses is eager-loaded and therefore reflects the stored status (no refresh on eager load), while the filters use the computed status; for a stale row (e.g. stored `active` but already expired) the two can differ until the assignment is refreshed.
 - Administrators are users with groups, excluding users who only have `profile.view`.
 - Clients are users with no groups or only `profile.view`.

@@ -352,6 +352,12 @@ class ApiEndpoints
                             type: 'array',
                             items: new OA\Items(ref: '#/components/schemas/User'),
                         ),
+                        new OA\Property(
+                            property: 'meta',
+                            description: 'Standard pagination meta plus scope_total: number of clients visible to the caller before search and filters.',
+                            properties: [new OA\Property(property: 'scope_total', type: 'integer', example: 300)],
+                            type: 'object',
+                        ),
                     ],
                     type: 'object',
                 ),

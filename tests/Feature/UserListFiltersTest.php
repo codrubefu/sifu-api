@@ -194,6 +194,25 @@ class UserListFiltersTest extends TestCase
         $this->assertListed(['sort' => 'name'], ['alpha', 'bravo', 'charlie'], ordered: true);
         $this->assertListed(['sort' => 'created_at'], ['bravo', 'charlie', 'alpha'], ordered: true);
         $this->assertListed(['sort' => '-created_at'], ['alpha', 'charlie', 'bravo'], ordered: true);
+        $this->assertListed(['sort' => 'id'], ['bravo', 'alpha', 'charlie'], ordered: true);
+        $this->assertListed(['sort' => '-id'], ['charlie', 'alpha', 'bravo'], ordered: true);
+    }
+
+    public function test_list_meta_includes_scope_total_before_filters(): void
+    {
+        $service = $this->service();
+        $this->assign($this->member('client'), $service);
+        $this->member('idle');
+
+        $unfiltered = $this->getJson('/api/clients?per_page=1', $this->auth())->assertOk();
+        $scopeTotal = $unfiltered->json('meta.scope_total');
+        $this->assertSame($unfiltered->json('meta.total'), $scopeTotal);
+
+        $this->getJson('/api/clients?search=fltr-&has_active_service=1', $this->auth())
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.scope_total', $scopeTotal)
+            ->assertJsonPath('meta.current_page', 1);
     }
 
     public function test_filters_apply_to_clients_and_administrators_lists(): void

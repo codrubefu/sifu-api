@@ -83,8 +83,7 @@ class UserController extends Controller
         ?string $onlyRight = null,
         ?string $exceptOnlyRight = null,
     ): AnonymousResourceCollection {
-        $users = $this->instructorScope->members(User::query(), $request->user())
-            ->with($this->userRelationsForResponse($request->user()?->organization_id))
+        $scoped = $this->instructorScope->members(User::query(), $request->user())
             ->when($hasGroups === true, fn ($query) => $query->has('groups'))
             ->when($hasGroups === false, fn ($query) => $query->doesntHave('groups'))
             ->when($onlyRight !== null, function ($query) use ($onlyRight): void {
@@ -101,7 +100,13 @@ class UserController extends Controller
                     $query->whereDoesntHave('groups.rights', fn ($query) => $query->where('name', $exceptOnlyRight))
                         ->orWhereHas('groups.rights', fn ($query) => $query->where('name', '!=', $exceptOnlyRight));
                 });
-            })
+            });
+
+        // Total of the list before search/filters, so the UI can show "N of TOTAL".
+        $scopeTotal = (clone $scoped)->count();
+
+        $users = $scoped
+            ->with($this->userRelationsForResponse($request->user()?->organization_id))
             ->when($request->string('search')->isNotEmpty(), function ($query) use ($request): void {
                 $search = $request->string('search')->toString();
 
@@ -117,7 +122,7 @@ class UserController extends Controller
             ->tap(fn ($query) => $this->applyListSort($query, $request->validated('sort', 'name')))
             ->paginate(Pagination::perPage($request, 15));
 
-        return UserResource::collection($users);
+        return UserResource::collection($users)->additional(['meta' => ['scope_total' => $scopeTotal]]);
     }
 
     /**
@@ -195,6 +200,8 @@ class UserController extends Controller
         match ($sort) {
             'created_at' => $query->orderBy('users.created_at')->orderBy('users.id'),
             '-created_at' => $query->orderByDesc('users.created_at')->orderByDesc('users.id'),
+            'id' => $query->orderBy('users.id'),
+            '-id' => $query->orderByDesc('users.id'),
             default => $query->orderBy('users.last_name')->orderBy('users.first_name'),
         };
     }

@@ -10,7 +10,7 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class ListUsersRequest extends FormRequest
 {
-    public const SORTS = ['name', 'created_at', '-created_at'];
+    public const SORTS = ['name', 'created_at', '-created_at', 'id', '-id'];
 
     public function authorize(): bool
     {
