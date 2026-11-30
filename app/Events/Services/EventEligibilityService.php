@@ -86,6 +86,27 @@ class EventEligibilityService
         return ['eligible' => $missing === [], 'missing_service_groups' => $missing];
     }
 
+    /**
+     * Audience check: an event that addresses training groups expects its
+     * participants to be members of at least one of them. Events without
+     * training groups accept everyone.
+     */
+    public function isInEventTrainingGroups(User $user, Event $event): bool
+    {
+        $groupIds = $event->trainingGroups()->pluck('training_groups.id');
+
+        if ($groupIds->isEmpty()) {
+            return true;
+        }
+
+        return $user->trainingGroups()->whereIn('training_groups.id', $groupIds)->exists();
+    }
+
+    public function isInOccurrenceTrainingGroups(User $user, EventOccurrence $occurrence): bool
+    {
+        return $this->isInEventTrainingGroups($user, $this->freshEvent($occurrence));
+    }
+
     public function hasActiveService(User $user): bool
     {
         return $user->activeServices()->exists();

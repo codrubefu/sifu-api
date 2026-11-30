@@ -2,6 +2,9 @@
 
 namespace App\Users\Http\Controllers\Api;
 
+use App\Events\Http\Resources\TrainingGroupResource;
+use App\Events\Models\Event;
+
 use App\Users\Support\Pagination;
 use App\CustomFields\Http\Resources\CustomFieldValueResource;
 use App\CustomFields\Services\CustomFieldDefinitionService;
@@ -103,13 +106,29 @@ class MeController extends Controller
 
     public function events(Request $request): AnonymousResourceCollection
     {
+        $trainingGroupIds = Event::trainingGroupFilterFrom($request);
         $occurrences = $this->resolveSubject($request)
             ->eventOccurrences()
-            ->with('event.serviceRequirements.service')
+            ->with(['event.serviceRequirements.service', 'event.trainingGroups'])
+            ->when($trainingGroupIds !== [], fn ($query) => $query->whereHas('event', fn ($events) => $events->forTrainingGroups($trainingGroupIds)))
             ->orderByDesc('start_datetime')
             ->paginate(Pagination::perPage($request, 15));
 
         return EventOccurrenceResource::collection($occurrences);
+    }
+
+    /**
+     * Training groups ("grupe") the subject belongs to; `child_id` works like on the other /me endpoints.
+     */
+    public function trainingGroups(Request $request): AnonymousResourceCollection
+    {
+        $groups = $this->resolveSubject($request)
+            ->trainingGroups()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get();
+
+        return TrainingGroupResource::collection($groups);
     }
 
     public function services(Request $request): AnonymousResourceCollection

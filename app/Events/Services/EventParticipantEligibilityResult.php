@@ -20,6 +20,13 @@ namespace App\Events\Services;
  * to force past a missing required service (`checkins.override`); such a
  * participation must not consume service accesses and is marked as an
  * exception (`access_override`). `missingServiceGroups` then lists what was skipped.
+ *
+ * `notInTrainingGroup` is true when the event addresses training groups and
+ * the user belongs to none of them. Without force it blocks (reason
+ * `not_in_training_group`, or `missing_required_service` when services are
+ * missing too); with force it is skipped. A force that only bypasses the
+ * training-group check still consumes service accesses normally:
+ * `skipsServiceAccess` is true only when required services were missing.
  */
 final class EventParticipantEligibilityResult
 {
@@ -30,7 +37,14 @@ final class EventParticipantEligibilityResult
         /** @var array<int, int> */
         public readonly array $missingServiceGroups = [],
         public readonly bool $forced = false,
+        public readonly bool $notInTrainingGroup = false,
+        public readonly bool $missingServices = false,
     ) {
+    }
+
+    public function skipsServiceAccess(): bool
+    {
+        return $this->forced && $this->missingServices;
     }
 
     public static function allowed(bool $requiresPayment): self
@@ -41,16 +55,16 @@ final class EventParticipantEligibilityResult
     /**
      * @param array<int, int> $missingServiceGroups
      */
-    public static function forced(bool $requiresPayment, array $missingServiceGroups): self
+    public static function forced(bool $requiresPayment, array $missingServiceGroups, bool $missingServices = true, bool $notInTrainingGroup = false): self
     {
-        return new self(true, null, $requiresPayment, $missingServiceGroups, true);
+        return new self(true, null, $requiresPayment, $missingServiceGroups, true, $notInTrainingGroup, $missingServices);
     }
 
     /**
      * @param array<int, int> $missingServiceGroups
      */
-    public static function rejected(string $reason, bool $requiresPayment = false, array $missingServiceGroups = []): self
+    public static function rejected(string $reason, bool $requiresPayment = false, array $missingServiceGroups = [], bool $notInTrainingGroup = false): self
     {
-        return new self(false, $reason, $requiresPayment, $missingServiceGroups);
+        return new self(false, $reason, $requiresPayment, $missingServiceGroups, false, $notInTrainingGroup, $reason === 'missing_required_service');
     }
 }

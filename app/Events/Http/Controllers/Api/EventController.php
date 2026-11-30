@@ -33,6 +33,7 @@ class EventController extends Controller
             new OA\QueryParameter(name: 'status', required: false, schema: new OA\Schema(type: 'string', enum: ['active', 'inactive', 'cancelled'])),
             new OA\QueryParameter(name: 'category_id', required: false, schema: new OA\Schema(type: 'integer')),
             new OA\QueryParameter(name: 'instructor_id', required: false, description: 'Only events taught by this instructor (user id).', schema: new OA\Schema(type: 'integer')),
+            new OA\QueryParameter(name: 'training_group_id', required: false, description: 'Only events addressing any of these training groups (one ID or comma-separated IDs).', schema: new OA\Schema(type: 'string'), example: '2,3'),
             new OA\QueryParameter(name: 'mine', required: false, description: 'When true, only events where the authenticated user is the instructor (overrides instructor_id).', schema: new OA\Schema(type: 'boolean')),
             new OA\QueryParameter(name: 'recurrence_type', required: false, schema: new OA\Schema(type: 'string', enum: ['once', 'weekly', 'monthly'])),
             new OA\QueryParameter(name: 'requires_active_service', required: false, schema: new OA\Schema(type: 'boolean')),
@@ -60,9 +61,10 @@ class EventController extends Controller
         $direction = $request->string('direction')->toString() === 'asc' ? 'asc' : 'desc';
 
         $events = $scope->events(Event::query(), $request->user())
-            ->with(['category', 'serviceRequirements.service', 'location', 'instructor', 'group'])
+            ->with(['category', 'serviceRequirements.service', 'location', 'instructor', 'trainingGroups'])
             ->withCount('occurrences')
             ->forInstructor(Event::instructorFilterFrom($request))
+            ->forTrainingGroups(Event::trainingGroupFilterFrom($request))
             ->when($request->filled('category_id'), fn ($query) => $query->where('category_id', $request->integer('category_id')))
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')->toString()))
             ->when($request->filled('recurrence_type'), fn ($query) => $query->where('recurrence_type', $request->string('recurrence_type')->toString()))
@@ -97,8 +99,9 @@ class EventController extends Controller
     {
         $event = DB::transaction(function () use ($request): Event {
             $data = $request->validated();
-            $event = Event::query()->create(Arr::except($data, ['service_groups']));
+            $event = Event::query()->create(Arr::except($data, ['service_groups', 'training_group_ids']));
             $event->syncServiceGroups($data['service_groups'] ?? []);
+            $event->trainingGroups()->sync($data['training_group_ids'] ?? []);
             $this->occurrences->generateForNewEvent($event);
 
             return $event;
@@ -107,7 +110,7 @@ class EventController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Event created successfully.',
-            'data' => new EventResource($event->load(['category', 'serviceRequirements.service', 'location', 'instructor', 'group', 'occurrences'])->loadCount('occurrences')),
+            'data' => new EventResource($event->load(['category', 'serviceRequirements.service', 'location', 'instructor', 'trainingGroups', 'occurrences'])->loadCount('occurrences')),
         ], 201);
     }
 
@@ -135,7 +138,7 @@ class EventController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Event retrieved successfully.',
-            'data' => new EventResource($event->load(['category', 'serviceRequirements.service', 'location', 'instructor', 'group', 'occurrences'])->loadCount('occurrences')),
+            'data' => new EventResource($event->load(['category', 'serviceRequirements.service', 'location', 'instructor', 'trainingGroups', 'occurrences'])->loadCount('occurrences')),
         ]);
     }
 
@@ -183,9 +186,12 @@ class EventController extends Controller
             $event->refresh();
             $oldStatus = $event->status;
             $data = $request->validated();
-            $event->update(Arr::except($data, ['service_groups']));
+            $event->update(Arr::except($data, ['service_groups', 'training_group_ids']));
             if (array_key_exists('service_groups', $data)) {
                 $event->syncServiceGroups($data['service_groups']);
+            }
+            if (array_key_exists('training_group_ids', $data)) {
+                $event->trainingGroups()->sync($data['training_group_ids']);
             }
             DB::table('organization_event_limit_blocks')->where('event_id', $event->id)->delete();
             $scheduleChanged = array_intersect(
@@ -216,7 +222,7 @@ class EventController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Event updated successfully.',
-            'data' => new EventResource($event->load(['category', 'serviceRequirements.service', 'location', 'instructor', 'group', 'occurrences'])->loadCount('occurrences')),
+            'data' => new EventResource($event->load(['category', 'serviceRequirements.service', 'location', 'instructor', 'trainingGroups', 'occurrences'])->loadCount('occurrences')),
         ]);
     }
 

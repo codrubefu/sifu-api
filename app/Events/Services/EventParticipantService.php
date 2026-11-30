@@ -31,9 +31,12 @@ class EventParticipantService
      * blocking (reflected in `ok`/`reason`); requires_payment never blocks
      * here, it is only informational.
      *
+     * A user outside the event's training groups (when it addresses any) is
+     * rejected the same way (`not_in_training_group`).
+     *
      * With `$force` (caller already verified `checkins.override`), a missing
-     * required service no longer blocks: the result is `forced`. Duplicate and
-     * capacity stay blocking.
+     * required service or training-group membership no longer blocks: the
+     * result is `forced`. Duplicate and capacity stay blocking.
      */
     public function evaluate(User $user, EventOccurrence $occurrence, bool $force = false): EventParticipantEligibilityResult
     {
@@ -44,22 +47,26 @@ class EventParticipantService
             return EventParticipantEligibilityResult::rejected('already_registered', $requiresPayment);
         }
 
-        $missingServiceGroups = null;
-        if (! $this->isEligible($user, $occurrence)) {
-            $missingServiceGroups = $this->missingServiceGroups($user, $occurrence);
+        $missingServices = ! $this->isEligible($user, $occurrence);
+        $missingServiceGroups = $missingServices ? $this->missingServiceGroups($user, $occurrence) : [];
+        $notInTrainingGroup = ! $this->isInTrainingGroups($user, $occurrence);
 
-            if (! $force) {
-                return EventParticipantEligibilityResult::rejected('missing_required_service', $requiresPayment, $missingServiceGroups);
-            }
+        if (! $force && ($missingServices || $notInTrainingGroup)) {
+            return EventParticipantEligibilityResult::rejected(
+                $missingServices ? 'missing_required_service' : 'not_in_training_group',
+                $requiresPayment,
+                $missingServiceGroups,
+                $notInTrainingGroup,
+            );
         }
 
         if (! $this->hasAvailableCapacity($occurrence)) {
             return EventParticipantEligibilityResult::rejected('capacity_full', $requiresPayment);
         }
 
-        return $missingServiceGroups === null
-            ? EventParticipantEligibilityResult::allowed($requiresPayment)
-            : EventParticipantEligibilityResult::forced($requiresPayment, $missingServiceGroups);
+        return $missingServices || $notInTrainingGroup
+            ? EventParticipantEligibilityResult::forced($requiresPayment, $missingServiceGroups, $missingServices, $notInTrainingGroup)
+            : EventParticipantEligibilityResult::allowed($requiresPayment);
     }
 
     /**
@@ -74,6 +81,15 @@ class EventParticipantService
     public function isEligible(User $user, EventOccurrence $occurrence): bool
     {
         return $this->eligibility->canUserJoinOccurrence($user, $occurrence);
+    }
+
+    /**
+     * Audience check: true when the event addresses no training group or the
+     * user is a member of at least one of them.
+     */
+    public function isInTrainingGroups(User $user, EventOccurrence $occurrence): bool
+    {
+        return $this->eligibility->isInOccurrenceTrainingGroups($user, $occurrence);
     }
 
     /**

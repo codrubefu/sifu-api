@@ -11,7 +11,6 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'category_id', type: 'integer', nullable: true, example: 3),
         new OA\Property(property: 'location_id', type: 'integer', nullable: true, example: 4),
         new OA\Property(property: 'instructor_id', type: 'integer', nullable: true, example: 12),
-        new OA\Property(property: 'group_id', type: 'integer', nullable: true, example: 7),
         new OA\Property(property: 'category', ref: '#/components/schemas/EventCategory', nullable: true),
         new OA\Property(property: 'title', type: 'string', example: 'Yoga Class'),
         new OA\Property(property: 'description', type: 'string', nullable: true, example: 'Weekly yoga session.'),
@@ -31,11 +30,10 @@ use OpenApi\Attributes as OA;
             type: 'object',
         ),
         new OA\Property(
-            property: 'group',
-            nullable: true,
-            description: 'Resolved group_id relation. Null when group_id is not set.',
-            properties: [new OA\Property(property: 'id', type: 'integer', example: 7), new OA\Property(property: 'name', type: 'string', example: 'Grupa avansati')],
-            type: 'object',
+            property: 'training_groups',
+            type: 'array',
+            description: 'Training groups (audience) the event addresses, ordered by sort_order then name. Present when eager loaded.',
+            items: new OA\Items(ref: '#/components/schemas/TrainingGroupSummary'),
         ),
         new OA\Property(property: 'start_time', type: 'string', example: '10:00'),
         new OA\Property(property: 'end_time', type: 'string', example: '11:00'),
@@ -85,8 +83,9 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'message', type: 'string', example: 'User does not have the required active service.'),
         new OA\Property(property: 'data', nullable: true, example: null),
         new OA\Property(property: 'errors', type: 'array', items: new OA\Items, example: []),
-        new OA\Property(property: 'reason', type: 'string', example: 'missing_required_service'),
-        new OA\Property(property: 'missing_service_groups', type: 'array', items: new OA\Items(type: 'integer'), example: [1], description: 'Indices of the event service_groups the user does not satisfy. Empty when the event accepts any active service.'),
+        new OA\Property(property: 'reason', type: 'string', enum: ['missing_required_service', 'not_in_training_group'], example: 'missing_required_service'),
+        new OA\Property(property: 'missing_service_groups', type: 'array', items: new OA\Items(type: 'integer'), example: [1], description: 'Indices of the event service_groups the user does not satisfy. Empty when the event accepts any active service or when reason=not_in_training_group.'),
+        new OA\Property(property: 'not_in_training_group', type: 'boolean', example: false, description: 'True when the event addresses training groups and the user is a member of none of them (reason is missing_required_service when services are missing too). Absent on participant update.'),
     ],
     type: 'object',
 )]
@@ -169,8 +168,9 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'active', type: 'boolean', example: true),
         new OA\Property(property: 'has_active_service', type: 'boolean', example: true),
         new OA\Property(property: 'active_services', type: 'array', items: new OA\Items(type: 'object')),
-        new OA\Property(property: 'eligible', type: 'boolean', example: false, description: 'False only with include_ineligible=1 for users that do not satisfy the event service requirement.'),
-        new OA\Property(property: 'missing_service_groups', type: 'array', items: new OA\Items(type: 'integer'), example: [1], description: 'Indices of the event service_groups the user does not satisfy. Empty when eligible or when the event only requires any active service.'),
+        new OA\Property(property: 'eligible', type: 'boolean', example: false, description: 'False only with include_ineligible=1 for users that do not satisfy the event service requirement or, when the event addresses training groups, are not a member of any of them.'),
+        new OA\Property(property: 'missing_service_groups', type: 'array', items: new OA\Items(type: 'integer'), example: [1], description: 'Indices of the event service_groups the user does not satisfy. Empty when the services are satisfied or when the event only requires any active service.'),
+        new OA\Property(property: 'in_training_group', type: 'boolean', example: true, description: 'Member of one of the training groups the event addresses.'),
     ],
     type: 'object',
 )]
@@ -182,7 +182,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'category_id', type: 'integer', nullable: true, example: 3),
         new OA\Property(property: 'location_id', type: 'integer', nullable: true, example: 4, description: 'Must belong to the authenticated user organization.'),
         new OA\Property(property: 'instructor_id', type: 'integer', nullable: true, example: 12, description: 'Must belong to the authenticated user organization.'),
-        new OA\Property(property: 'group_id', type: 'integer', nullable: true, example: 7, description: 'Must belong to the authenticated user organization.'),
+        new OA\Property(property: 'training_group_ids', type: 'array', items: new OA\Items(type: 'integer'), example: [2, 3], description: 'Training groups the event addresses (audience). Each must be visible to the organization. On update, omitting it keeps the current groups; [] clears them.'),
         new OA\Property(property: 'description', type: 'string', nullable: true, example: 'Weekly yoga session.'),
         new OA\Property(property: 'location', type: 'string', nullable: true, example: 'Room A', description: 'Free-text fallback location label, used for ad-hoc events without a structured location_id.'),
         new OA\Property(property: 'start_time', type: 'string', example: '10:00'),
@@ -228,6 +228,51 @@ use OpenApi\Attributes as OA;
     allOf: [new OA\Schema(ref: '#/components/schemas/StoreEventCategoryRequest')],
 )]
 #[OA\Schema(
+    schema: 'TrainingGroupSummary',
+    properties: [
+        new OA\Property(property: 'id', type: 'integer', example: 2),
+        new OA\Property(property: 'name', type: 'string', example: 'Începători'),
+        new OA\Property(property: 'color', type: 'string', nullable: true, example: '#16a34a'),
+    ],
+    type: 'object',
+)]
+#[OA\Schema(
+    schema: 'TrainingGroup',
+    properties: [
+        new OA\Property(property: 'id', type: 'integer', example: 2),
+        new OA\Property(property: 'name', type: 'string', example: 'Începători'),
+        new OA\Property(property: 'description', type: 'string', nullable: true, example: 'Primul an de antrenament.'),
+        new OA\Property(property: 'color', type: 'string', nullable: true, example: '#16a34a'),
+        new OA\Property(property: 'is_active', type: 'boolean', example: true),
+        new OA\Property(property: 'sort_order', type: 'integer', example: 0),
+        new OA\Property(property: 'members_count', type: 'integer', example: 18),
+        new OA\Property(property: 'events_count', type: 'integer', example: 3),
+        new OA\Property(property: 'created_at', type: 'string', format: 'date-time'),
+        new OA\Property(property: 'updated_at', type: 'string', format: 'date-time'),
+    ],
+    type: 'object',
+)]
+#[OA\Schema(
+    schema: 'StoreTrainingGroupRequest',
+    required: ['name'],
+    properties: [
+        new OA\Property(property: 'name', type: 'string', example: 'Începători', description: 'Unique per organization.'),
+        new OA\Property(property: 'description', type: 'string', nullable: true),
+        new OA\Property(property: 'color', type: 'string', nullable: true, maxLength: 20, example: '#16a34a'),
+        new OA\Property(property: 'is_active', type: 'boolean', example: true),
+        new OA\Property(property: 'sort_order', type: 'integer', minimum: 0, example: 0),
+    ],
+    type: 'object',
+)]
+#[OA\Schema(
+    schema: 'SyncTrainingGroupMembersRequest',
+    required: ['user_ids'],
+    properties: [
+        new OA\Property(property: 'user_ids', type: 'array', items: new OA\Items(type: 'integer'), example: [35, 36], description: 'Full member list (sync). Users must belong to the organization and be visible to the actor; members the actor cannot see are left untouched.'),
+    ],
+    type: 'object',
+)]
+#[OA\Schema(
     schema: 'AddEventParticipantRequest',
     required: ['user_id'],
     properties: [
@@ -259,7 +304,7 @@ use OpenApi\Attributes as OA;
         new OA\Property(property: 'message', type: 'string', example: 'Participants added successfully.'),
         new OA\Property(property: 'data', type: 'array', items: new OA\Items(ref: '#/components/schemas/EventParticipant')),
         new OA\Property(property: 'requires_payment', type: 'boolean', example: false, description: 'Informational only: mirrors the parent event requires_payment flag. Never blocks the bulk add.'),
-        new OA\Property(property: 'forced_user_ids', type: 'array', items: new OA\Items(type: 'integer'), example: [9], description: 'Users added through force (missing required services, no access consumed). Empty when nothing was forced.'),
+        new OA\Property(property: 'forced_user_ids', type: 'array', items: new OA\Items(type: 'integer'), example: [9], description: 'Users added through force: missing required services (no access consumed, access_override) and/or outside the event training groups (accesses consumed normally when services are satisfied). Empty when nothing was forced.'),
         new OA\Property(
             property: 'future_occurrences_updated',
             type: 'array',
@@ -274,7 +319,7 @@ use OpenApi\Attributes as OA;
                         type: 'array',
                         items: new OA\Items(properties: [
                             new OA\Property(property: 'user_id', type: 'integer', example: 9),
-                            new OA\Property(property: 'reason', type: 'string', enum: ['already_registered', 'missing_required_service', 'capacity_full', 'service_access_unavailable'], example: 'already_registered'),
+                            new OA\Property(property: 'reason', type: 'string', enum: ['already_registered', 'missing_required_service', 'not_in_training_group', 'capacity_full', 'service_access_unavailable'], example: 'already_registered'),
                             new OA\Property(property: 'missing_service_groups', type: 'array', items: new OA\Items(type: 'integer'), example: [1], description: 'Only with reason=missing_required_service: indices of the unmet service_groups.'),
                         ], type: 'object'),
                     ),

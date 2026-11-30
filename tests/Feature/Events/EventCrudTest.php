@@ -4,6 +4,7 @@ namespace Tests\Feature\Events;
 
 use App\Events\Models\Event;
 use App\Events\Models\EventOccurrence;
+use App\Events\Models\TrainingGroup;
 use App\Users\Models\Group;
 use App\Users\Models\Location;
 use App\Users\Models\Organization;
@@ -229,9 +230,15 @@ class EventCrudTest extends TestCase
             'first_name' => 'Ion',
             'last_name' => 'Popescu',
         ]);
-        $group = Group::query()->create([
-            'name' => fake()->unique()->slug(),
-            'label' => 'Grupa avansati',
+        $group = TrainingGroup::query()->create([
+            'name' => 'Avansati',
+            'color' => '#dc2626',
+            'sort_order' => 2,
+            'organization_id' => $admin->organization_id,
+        ]);
+        $beginners = TrainingGroup::query()->create([
+            'name' => 'Incepatori',
+            'sort_order' => 1,
             'organization_id' => $admin->organization_id,
         ]);
 
@@ -239,7 +246,7 @@ class EventCrudTest extends TestCase
             ->postJson('/api/events', $this->eventPayload([
                 'location_id' => $location->id,
                 'instructor_id' => $instructor->id,
-                'group_id' => $group->id,
+                'training_group_ids' => [$group->id, $beginners->id],
             ]))
             ->assertCreated();
 
@@ -249,9 +256,9 @@ class EventCrudTest extends TestCase
             ->assertJsonPath('data.instructor_id', $instructor->id)
             ->assertJsonPath('data.instructor.id', $instructor->id)
             ->assertJsonPath('data.instructor.name', 'Ion Popescu')
-            ->assertJsonPath('data.group_id', $group->id)
-            ->assertJsonPath('data.group.id', $group->id)
-            ->assertJsonPath('data.group.name', $group->name);
+            ->assertJsonCount(2, 'data.training_groups')
+            ->assertJsonPath('data.training_groups.0', ['id' => $beginners->id, 'name' => 'Incepatori', 'color' => null])
+            ->assertJsonPath('data.training_groups.1', ['id' => $group->id, 'name' => 'Avansati', 'color' => '#dc2626']);
 
         $eventId = $response->json('data.id');
 
@@ -260,7 +267,7 @@ class EventCrudTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.location.name', $location->name)
             ->assertJsonPath('data.instructor.name', 'Ion Popescu')
-            ->assertJsonPath('data.group.name', $group->name);
+            ->assertJsonPath('data.training_groups.1.name', $group->name);
 
         $listed = $this->withHeader('Authorization', "Bearer {$token}")
             ->getJson('/api/events')
@@ -270,7 +277,30 @@ class EventCrudTest extends TestCase
 
         $this->assertSame($location->name, $listedEvent['location']['name']);
         $this->assertSame('Ion Popescu', $listedEvent['instructor']['name']);
-        $this->assertSame($group->name, $listedEvent['group']['name']);
+        $this->assertSame([$beginners->id, $group->id], array_column($listedEvent['training_groups'], 'id'));
+
+        // Omitting training_group_ids on update keeps them; [] clears them.
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->patchJson("/api/events/{$eventId}", ['title' => 'Renamed'])
+            ->assertOk()
+            ->assertJsonCount(2, 'data.training_groups');
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->patchJson("/api/events/{$eventId}", ['training_group_ids' => [$group->id]])
+            ->assertOk()
+            ->assertJsonPath('data.training_groups.0.id', $group->id)
+            ->assertJsonCount(1, 'data.training_groups');
+
+        // Filter: one ID or a comma-separated list.
+        $other = $this->withHeader('Authorization', "Bearer {$token}")
+            ->postJson('/api/events', $this->eventPayload(['training_group_ids' => [$beginners->id]]))
+            ->assertCreated()
+            ->json('data.id');
+        $this->assertSame([$eventId], array_column($this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson("/api/events?training_group_id={$group->id}")->assertOk()->json('data'), 'id'));
+        $this->assertEqualsCanonicalizing([$eventId, $other], array_column($this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson("/api/events?training_group_id={$group->id},{$beginners->id}")->assertOk()->json('data'), 'id'));
+        $this->assertEqualsCanonicalizing([$other], collect($this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson("/api/event-occurrences?training_group_id={$beginners->id}")->assertOk()->json('data'))->pluck('event_id')->unique()->values()->all());
     }
 
     public function test_event_without_optional_dimensions_returns_null_location_instructor_and_group(): void
@@ -285,8 +315,8 @@ class EventCrudTest extends TestCase
             ->assertJsonPath('data.location', null)
             ->assertJsonPath('data.instructor_id', null)
             ->assertJsonPath('data.instructor', null)
-            ->assertJsonPath('data.group_id', null)
-            ->assertJsonPath('data.group', null);
+            ->assertJsonPath('data.training_groups', [])
+            ->assertJsonMissingPath('data.group_id');
     }
 
     public function test_setting_location_instructor_or_group_from_another_organization_is_rejected(): void
@@ -299,9 +329,8 @@ class EventCrudTest extends TestCase
             'organization_id' => $otherOrganization->id,
         ]);
         $otherInstructor = User::factory()->create(['organization_id' => $otherOrganization->id]);
-        $otherGroup = Group::query()->create([
-            'name' => fake()->unique()->slug(),
-            'label' => 'Grupa alta organizatie',
+        $otherGroup = TrainingGroup::query()->create([
+            'name' => 'Grupa alta organizatie',
             'organization_id' => $otherOrganization->id,
         ]);
 
@@ -316,9 +345,9 @@ class EventCrudTest extends TestCase
             ->assertJsonValidationErrors(['instructor_id']);
 
         $this->withHeader('Authorization', "Bearer {$token}")
-            ->postJson('/api/events', $this->eventPayload(['group_id' => $otherGroup->id]))
+            ->postJson('/api/events', $this->eventPayload(['training_group_ids' => [$otherGroup->id]]))
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['group_id']);
+            ->assertJsonValidationErrors(['training_group_ids.0']);
     }
 
     public function test_events_are_isolated_per_organization(): void

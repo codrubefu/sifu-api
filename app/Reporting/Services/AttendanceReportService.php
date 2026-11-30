@@ -48,10 +48,16 @@ class AttendanceReportService
         if (isset($filters['to'])) {
             $query->whereDate('event_occurrences.occurrence_date', '<=', $filters['to']);
         }
-        foreach (['location_id', 'category_id', 'instructor_id', 'group_id'] as $filter) {
+        foreach (['location_id', 'category_id', 'instructor_id'] as $filter) {
             if (isset($filters[$filter])) {
                 $query->where("events.{$filter}", $filters[$filter]);
             }
+        }
+        if (isset($filters['training_group_id'])) {
+            $query->whereExists(fn ($exists) => $exists->selectRaw('1')
+                ->from('event_training_group')
+                ->whereColumn('event_training_group.event_id', 'events.id')
+                ->where('event_training_group.training_group_id', $filters['training_group_id']));
         }
         if (isset($filters['member_id'])) {
             $query->where('event_occurrence_user.user_id', $filters['member_id']);

@@ -182,6 +182,7 @@ class ApiEndpoints
         security: [['bearerAuth' => []]],
         tags: ['Auth'],
         parameters: [
+            new OA\QueryParameter(name: 'training_group_id', required: false, description: 'Only occurrences of events addressing any of these training groups (one ID or comma-separated IDs).', schema: new OA\Schema(type: 'string')),
             new OA\QueryParameter(name: 'per_page', required: false, schema: new OA\Schema(type: 'integer'), example: 15),
             new OA\QueryParameter(name: 'page', required: false, schema: new OA\Schema(type: 'integer'), example: 1),
         ],
@@ -204,6 +205,21 @@ class ApiEndpoints
         ],
     )]
     public function meEvents(): void
+    {
+    }
+
+    #[OA\Get(
+        path: '/me/training-groups',
+        summary: 'List the training groups of the authenticated user (or of a child via child_id)',
+        security: [['bearerAuth' => []]],
+        tags: ['Auth'],
+        parameters: [new OA\QueryParameter(name: 'child_id', required: false, schema: new OA\Schema(type: 'integer'))],
+        responses: [
+            new OA\Response(response: 200, description: 'Training groups, ordered by sort_order then name.', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', type: 'array', items: new OA\Items(ref: '#/components/schemas/TrainingGroup'))])),
+            new OA\Response(response: 401, description: 'Unauthenticated.'),
+        ],
+    )]
+    public function meTrainingGroups(): void
     {
     }
 
@@ -271,6 +287,7 @@ class ApiEndpoints
             new OA\Parameter(ref: '#/components/parameters/UserListServiceExpiringDays'),
             new OA\Parameter(ref: '#/components/parameters/UserListGradeId'),
             new OA\Parameter(ref: '#/components/parameters/UserListLocationId'),
+            new OA\Parameter(ref: '#/components/parameters/UserListTrainingGroupId'),
             new OA\Parameter(ref: '#/components/parameters/UserListDocumentExpired'),
             new OA\Parameter(ref: '#/components/parameters/UserListSort'),
             new OA\QueryParameter(name: 'per_page', required: false, schema: new OA\Schema(type: 'integer'), example: 15),
@@ -292,7 +309,7 @@ class ApiEndpoints
                 ),
             ),
             new OA\Response(response: 403, description: 'Missing users.view right.'),
-            new OA\Response(response: 422, description: 'Invalid filter or sort value (including service_id/grade_id/location_id outside the organization).'),
+            new OA\Response(response: 422, description: 'Invalid filter or sort value (including service_id/grade_id/location_id/training_group_id outside the organization).'),
         ],
     )]
     public function administratorsIndex(): void
@@ -318,6 +335,7 @@ class ApiEndpoints
             new OA\Parameter(ref: '#/components/parameters/UserListServiceExpiringDays'),
             new OA\Parameter(ref: '#/components/parameters/UserListGradeId'),
             new OA\Parameter(ref: '#/components/parameters/UserListLocationId'),
+            new OA\Parameter(ref: '#/components/parameters/UserListTrainingGroupId'),
             new OA\Parameter(ref: '#/components/parameters/UserListDocumentExpired'),
             new OA\Parameter(ref: '#/components/parameters/UserListSort'),
             new OA\QueryParameter(name: 'per_page', required: false, schema: new OA\Schema(type: 'integer'), example: 15),
@@ -339,7 +357,7 @@ class ApiEndpoints
                 ),
             ),
             new OA\Response(response: 403, description: 'Missing users.view right.'),
-            new OA\Response(response: 422, description: 'Invalid filter or sort value (including service_id/grade_id/location_id outside the organization).'),
+            new OA\Response(response: 422, description: 'Invalid filter or sort value (including service_id/grade_id/location_id/training_group_id outside the organization).'),
         ],
     )]
     public function clientsIndex(): void
@@ -940,6 +958,7 @@ class ApiEndpoints
             new OA\Parameter(ref: '#/components/parameters/UserListServiceExpiringDays'),
             new OA\Parameter(ref: '#/components/parameters/UserListGradeId'),
             new OA\Parameter(ref: '#/components/parameters/UserListLocationId'),
+            new OA\Parameter(ref: '#/components/parameters/UserListTrainingGroupId'),
             new OA\Parameter(ref: '#/components/parameters/UserListDocumentExpired'),
             new OA\Parameter(ref: '#/components/parameters/UserListSort'),
             new OA\QueryParameter(name: 'per_page', required: false, schema: new OA\Schema(type: 'integer'), example: 15),
@@ -960,7 +979,7 @@ class ApiEndpoints
                 ),
             ),
             new OA\Response(response: 403, description: 'Missing users.view right.'),
-            new OA\Response(response: 422, description: 'Invalid filter or sort value (including service_id/grade_id/location_id outside the organization).'),
+            new OA\Response(response: 422, description: 'Invalid filter or sort value (including service_id/grade_id/location_id/training_group_id outside the organization).'),
         ],
     )]
     public function usersIndex(): void

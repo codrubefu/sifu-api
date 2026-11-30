@@ -170,6 +170,11 @@ class UserController extends Controller
             $query->whereHas('locations', fn ($query) => $query->where('locations.id', $locationId));
         }
 
+        if (array_key_exists('training_group_id', $filters)) {
+            $trainingGroupId = (int) $filters['training_group_id'];
+            $query->whereHas('trainingGroups', fn ($query) => $query->where('training_groups.id', $trainingGroupId));
+        }
+
         if (array_key_exists('document_expired', $filters)) {
             $expiredDocument = fn ($query) => $query
                 ->where('user_documents.status', UserDocument::STATUS_ACTIVE)
@@ -199,8 +204,10 @@ class UserController extends Controller
         $data = $request->validated();
         $groupIds = $data['group_ids'] ?? [];
         $locationIds = $data['location_ids'] ?? [];
+        $trainingGroupIds = $data['training_group_ids'] ?? [];
         $serviceAssignments = $this->serviceAssignments($data);
         unset($data['group_ids']);
+        unset($data['training_group_ids']);
         unset($data['location_ids']);
         unset($data['service_ids']);
         unset($data['services']);
@@ -209,10 +216,11 @@ class UserController extends Controller
             unset($data['password']);
         }
 
-        $user = DB::transaction(function () use ($data, $groupIds, $locationIds, $serviceAssignments): User {
+        $user = DB::transaction(function () use ($data, $groupIds, $locationIds, $trainingGroupIds, $serviceAssignments): User {
             $user = User::query()->create($data);
             $user->groups()->sync($groupIds);
             $user->locations()->sync($locationIds);
+            $user->trainingGroups()->sync($trainingGroupIds);
             $this->attachServiceAssignments($user, $serviceAssignments);
 
             return $user;
@@ -263,9 +271,11 @@ class UserController extends Controller
         $data = $request->validated();
         $groupIds = $data['group_ids'] ?? null;
         $locationIds = $data['location_ids'] ?? null;
+        $trainingGroupIds = $data['training_group_ids'] ?? null;
         $hasServiceAssignments = array_key_exists('service_ids', $data) || array_key_exists('services', $data);
         $serviceAssignments = $this->serviceAssignments($data);
         unset($data['group_ids']);
+        unset($data['training_group_ids']);
         unset($data['location_ids']);
         unset($data['service_ids']);
         unset($data['services']);
@@ -276,7 +286,7 @@ class UserController extends Controller
 
         $previousEmail = $user->email;
 
-        DB::transaction(function () use ($user, $data, $groupIds, $locationIds, $hasServiceAssignments, $serviceAssignments): void {
+        DB::transaction(function () use ($user, $data, $groupIds, $locationIds, $trainingGroupIds, $hasServiceAssignments, $serviceAssignments): void {
             $user->update($data);
 
             if ($groupIds !== null) {
@@ -285,6 +295,10 @@ class UserController extends Controller
 
             if ($locationIds !== null) {
                 $user->locations()->sync($locationIds);
+            }
+
+            if ($trainingGroupIds !== null) {
+                $user->trainingGroups()->sync($trainingGroupIds);
             }
 
             if ($hasServiceAssignments) {
@@ -381,6 +395,7 @@ class UserController extends Controller
             'parent' => fn ($query) => $query->withoutGlobalScope(LocationAccessScope::class),
             'groups.rights' => fn ($query) => $this->organizationAccess->applyAvailableRightsFilter($query, $organizationId),
             'locations',
+            'trainingGroups',
             'activeServices',
             'activeUserGrade.grade',
             'userGrades.grade',

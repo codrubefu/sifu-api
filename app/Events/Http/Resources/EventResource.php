@@ -15,7 +15,6 @@ class EventResource extends JsonResource
             'category_id' => $this->category_id,
             'location_id' => $this->location_id,
             'instructor_id' => $this->instructor_id,
-            'group_id' => $this->group_id,
             'category' => new EventCategoryResource($this->whenLoaded('category')),
             'title' => $this->title,
             'description' => $this->description,
@@ -31,9 +30,12 @@ class EventResource extends JsonResource
                     'name' => trim($this->getRelation('instructor')->first_name.' '.$this->getRelation('instructor')->last_name),
                 ]
                 : null),
-            'group' => $this->whenLoaded('group', fn () => $this->getRelation('group')
-                ? ['id' => $this->getRelation('group')->id, 'name' => $this->getRelation('group')->name]
-                : null),
+            // Training groups (audience) the event addresses.
+            'training_groups' => $this->whenLoaded('trainingGroups', fn () => $this->getRelation('trainingGroups')
+                ->sortBy([['sort_order', 'asc'], ['name', 'asc']])
+                ->map(fn ($group): array => ['id' => $group->id, 'name' => $group->name, 'color' => $group->color])
+                ->values()
+                ->all()),
             'start_time' => $this->start_time,
             'end_time' => $this->end_time,
             'recurrence_type' => $this->recurrence_type,

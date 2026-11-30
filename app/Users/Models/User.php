@@ -6,6 +6,7 @@ namespace App\Users\Models;
 use App\Articles\Models\Article;
 use App\Events\Models\EventOccurrence;
 use App\Events\Models\EventParticipant;
+use App\Events\Models\TrainingGroup;
 use App\Notifications\Models\NotificationPreference;
 use App\Notifications\Models\PushDevice;
 use App\Payments\Models\Payment;
@@ -111,6 +112,11 @@ class User extends Authenticatable
     public function groups(): BelongsToMany
     {
         return $this->belongsToMany(Group::class)->withTimestamps();
+    }
+
+    public function trainingGroups(): BelongsToMany
+    {
+        return $this->belongsToMany(TrainingGroup::class, 'training_group_user')->withTimestamps();
     }
 
     public function locations(): BelongsToMany

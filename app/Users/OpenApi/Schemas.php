@@ -310,6 +310,7 @@ use OpenApi\Attributes as OA;
             items: new OA\Items(type: 'integer'),
             example: [1, 2],
         ),
+        new OA\Property(property: 'training_group_ids', type: 'array', items: new OA\Items(type: 'integer'), example: [2], description: 'Club training groups (organization-owned). No privilege check: they grant no rights. On update, omitting it keeps the current membership.'),
         new OA\Property(
             property: 'service_ids',
             type: 'array',
@@ -349,6 +350,7 @@ use OpenApi\Attributes as OA;
             items: new OA\Items(type: 'integer'),
             example: [1, 2],
         ),
+        new OA\Property(property: 'training_group_ids', type: 'array', items: new OA\Items(type: 'integer'), example: [2], description: 'Club training groups (organization-owned). No privilege check: they grant no rights. On update, omitting it keeps the current membership.'),
         new OA\Property(
             property: 'service_ids',
             type: 'array',

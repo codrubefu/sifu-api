@@ -48,11 +48,11 @@ class InstructorScope
 
         $ownEventIds = Event::query()->select('id')->where('instructor_id', $user->id);
         $ownOccurrenceIds = EventOccurrence::query()->select('id')->whereIn('event_id', $ownEventIds);
-        $ownGroupIds = Event::query()->select('group_id')->where('instructor_id', $user->id)->whereNotNull('group_id');
+        $ownGroupIds = DB::table('event_training_group')->select('training_group_id')->whereIn('event_id', $ownEventIds);
 
         return $query->where(function (Builder $query) use ($ownOccurrenceIds, $ownGroupIds): void {
             $query->whereIn('users.id', DB::table('event_occurrence_user')->select('user_id')->whereIn('event_occurrence_id', $ownOccurrenceIds))
-                ->orWhereIn('users.id', DB::table('group_user')->select('user_id')->whereIn('group_id', $ownGroupIds));
+                ->orWhereIn('users.id', DB::table('training_group_user')->select('user_id')->whereIn('training_group_id', $ownGroupIds));
         });
     }
 

@@ -35,6 +35,10 @@ class UserResource extends JsonResource
             'parent' => new UserResource($this->whenLoaded('parent')),
             'groups' => $this->whenLoaded('groups'),
             'locations' => $this->whenLoaded('locations'),
+            'training_groups' => $this->whenLoaded('trainingGroups', fn () => $this->trainingGroups
+                ->map(fn ($group): array => ['id' => $group->id, 'name' => $group->name, 'color' => $group->color])
+                ->values()
+                ->all()),
             'services' => $this->whenLoaded('services'),
             'service_history' => $this->whenLoaded('services', function (): array {
                 return $this->services->map(function ($service): array {

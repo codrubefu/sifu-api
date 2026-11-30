@@ -6,7 +6,6 @@ use App\Service\Models\Service;
 use App\Users\Models\Concerns\BelongsToAuthenticatedOrganization;
 use App\Users\Models\Concerns\LogsModelChanges;
 use App\Users\Models\Concerns\SetsOrganizationFromAuthenticatedUser;
-use App\Users\Models\Group;
 use App\Users\Models\Location;
 use App\Users\Models\Organization;
 use App\Users\Models\User;
@@ -15,13 +14,14 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
 #[Fillable([
-    'category_id', 'location_id', 'instructor_id', 'group_id', 'title', 'description', 'location', 'start_time', 'end_time', 'recurrence_type', 'recurrence_days', 'monthly_day', 'start_date', 'end_date', 'occurrences_generated_until', 'requires_active_service', 'requires_payment', 'payment_amount', 'payment_type', 'max_participants', 'status', 'organization_id',
+    'category_id', 'location_id', 'instructor_id', 'title', 'description', 'location', 'start_time', 'end_time', 'recurrence_type', 'recurrence_days', 'monthly_day', 'start_date', 'end_date', 'occurrences_generated_until', 'requires_active_service', 'requires_payment', 'payment_amount', 'payment_type', 'max_participants', 'status', 'organization_id',
 ])]
 class Event extends Model
 {
@@ -115,9 +115,29 @@ class Event extends Model
         return $this->belongsTo(User::class, 'instructor_id');
     }
 
-    public function group(): BelongsTo
+    public function trainingGroups(): BelongsToMany
     {
-        return $this->belongsTo(Group::class);
+        return $this->belongsToMany(TrainingGroup::class, 'event_training_group')->withTimestamps();
+    }
+
+    /**
+     * Filter by addressed training groups: `training_group_id` = one ID or a comma-separated list
+     * (an event matches when it addresses any of them).
+     */
+    public static function trainingGroupFilterFrom(Request $request): array
+    {
+        $raw = $request->input('training_group_id');
+        $values = is_array($raw) ? $raw : explode(',', (string) $raw);
+
+        return array_values(array_unique(array_filter(array_map('intval', $values), fn (int $id): bool => $id > 0)));
+    }
+
+    public function scopeForTrainingGroups(Builder $query, array $trainingGroupIds): Builder
+    {
+        return $query->when($trainingGroupIds !== [], fn (Builder $query) => $query->whereHas(
+            'trainingGroups',
+            fn (Builder $groups) => $groups->whereIn('training_groups.id', $trainingGroupIds),
+        ));
     }
 
     /**

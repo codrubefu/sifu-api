@@ -32,6 +32,7 @@ class EventOccurrenceController extends Controller
             new OA\QueryParameter(name: 'status', required: false, schema: new OA\Schema(type: 'string', enum: ['scheduled', 'cancelled', 'completed'])),
             new OA\QueryParameter(name: 'category_id', required: false, schema: new OA\Schema(type: 'integer')),
             new OA\QueryParameter(name: 'instructor_id', required: false, description: 'Only occurrences of events taught by this instructor (user id).', schema: new OA\Schema(type: 'integer')),
+            new OA\QueryParameter(name: 'training_group_id', required: false, description: 'Only occurrences of events addressing any of these training groups (one ID or comma-separated IDs).', schema: new OA\Schema(type: 'string'), example: '2,3'),
             new OA\QueryParameter(name: 'mine', required: false, description: 'When true, only occurrences of events where the authenticated user is the instructor (overrides instructor_id).', schema: new OA\Schema(type: 'boolean')),
             new OA\QueryParameter(name: 'per_page', required: false, schema: new OA\Schema(type: 'integer')),
             new OA\QueryParameter(name: 'page', required: false, schema: new OA\Schema(type: 'integer')),
@@ -47,9 +48,10 @@ class EventOccurrenceController extends Controller
     public function all(Request $request, InstructorScope $scope): AnonymousResourceCollection
     {
         $occurrences = $scope->occurrences(EventOccurrence::query(), $request->user())
-            ->with(['event.category', 'event.serviceRequirements.service', 'event.instructor'])
+            ->with(['event.category', 'event.serviceRequirements.service', 'event.instructor', 'event.trainingGroups'])
             ->withCount('participants')
             ->when(Event::instructorFilterFrom($request), fn ($query, int $instructorId) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->forInstructor($instructorId)))
+            ->when(Event::trainingGroupFilterFrom($request), fn ($query, array $groupIds) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->forTrainingGroups($groupIds)))
             ->when($request->filled('status'), fn ($query) => $query->where('status', $request->string('status')->toString()))
             ->when($request->filled('category_id'), fn ($query) => $query->whereHas('event', fn ($eventQuery) => $eventQuery->where('category_id', $request->integer('category_id'))))
             ->when($request->filled('date_from'), fn ($query) => $query->whereDate('occurrence_date', '>=', $request->date('date_from')->toDateString()))
@@ -123,7 +125,7 @@ class EventOccurrenceController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Event occurrence retrieved successfully.',
-            'data' => new EventOccurrenceResource($occurrence->load(['event.category', 'event.serviceRequirements.service'])->loadCount('participants')),
+            'data' => new EventOccurrenceResource($occurrence->load(['event.category', 'event.serviceRequirements.service', 'event.trainingGroups'])->loadCount('participants')),
         ]);
     }
 
@@ -184,7 +186,7 @@ class EventOccurrenceController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Event occurrence cancelled successfully.',
-            'data' => new EventOccurrenceResource($occurrence->refresh()->load(['event.category', 'event.serviceRequirements.service'])->loadCount('participants')),
+            'data' => new EventOccurrenceResource($occurrence->refresh()->load(['event.category', 'event.serviceRequirements.service', 'event.trainingGroups'])->loadCount('participants')),
         ]);
     }
 }

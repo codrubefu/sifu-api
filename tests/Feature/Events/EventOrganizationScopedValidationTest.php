@@ -4,6 +4,7 @@ namespace Tests\Feature\Events;
 
 use App\Events\Models\Event;
 use App\Events\Models\EventCategory;
+use App\Events\Models\TrainingGroup;
 use App\Users\Models\Group;
 use App\Users\Models\Location;
 use App\Users\Models\Organization;
@@ -16,7 +17,7 @@ use Tests\TestCase;
  * Covers the interaction between BelongsToAuthenticatedOrganization (which treats
  * organization_id IS NULL rows as shared/global, visible to every organization)
  * and the exists validation rules used by Store/UpdateEventRequest for
- * category_id/location_id/instructor_id/group_id.
+ * category_id/location_id/instructor_id/training_group_ids.
  */
 class EventOrganizationScopedValidationTest extends TestCase
 {
@@ -35,9 +36,8 @@ class EventOrganizationScopedValidationTest extends TestCase
             'name' => 'Remote '.fake()->unique()->numerify('###'),
             'organization_id' => null,
         ]);
-        $sharedGroup = Group::query()->create([
-            'name' => fake()->unique()->slug(),
-            'label' => 'Grup global',
+        $sharedGroup = TrainingGroup::query()->create([
+            'name' => 'Grup global '.fake()->unique()->numerify('###'),
             'organization_id' => null,
         ]);
         $sharedCategory = EventCategory::query()->create([
@@ -49,7 +49,7 @@ class EventOrganizationScopedValidationTest extends TestCase
         $this->withHeader('Authorization', "Bearer {$token}")
             ->patchJson("/api/events/{$event->id}", [
                 'location_id' => $sharedLocation->id,
-                'group_id' => $sharedGroup->id,
+                'training_group_ids' => [$sharedGroup->id],
                 'category_id' => $sharedCategory->id,
                 'instructor_id' => $sharedInstructor->id,
             ])
@@ -58,10 +58,10 @@ class EventOrganizationScopedValidationTest extends TestCase
         $this->assertDatabaseHas('events', [
             'id' => $event->id,
             'location_id' => $sharedLocation->id,
-            'group_id' => $sharedGroup->id,
             'category_id' => $sharedCategory->id,
             'instructor_id' => $sharedInstructor->id,
         ]);
+        $this->assertDatabaseHas('event_training_group', ['event_id' => $event->id, 'training_group_id' => $sharedGroup->id]);
     }
 
     public function test_creating_an_event_with_shared_null_organization_location_and_group_succeeds(): void
@@ -72,21 +72,20 @@ class EventOrganizationScopedValidationTest extends TestCase
             'name' => 'Remote '.fake()->unique()->numerify('###'),
             'organization_id' => null,
         ]);
-        $sharedGroup = Group::query()->create([
-            'name' => fake()->unique()->slug(),
-            'label' => 'Grup global',
+        $sharedGroup = TrainingGroup::query()->create([
+            'name' => 'Grup global '.fake()->unique()->numerify('###'),
             'organization_id' => null,
         ]);
 
         $response = $this->withHeader('Authorization', "Bearer {$token}")
             ->postJson('/api/events', $this->eventPayload([
                 'location_id' => $sharedLocation->id,
-                'group_id' => $sharedGroup->id,
+                'training_group_ids' => [$sharedGroup->id],
             ]))
             ->assertCreated();
 
         $response->assertJsonPath('data.location_id', $sharedLocation->id)
-            ->assertJsonPath('data.group_id', $sharedGroup->id);
+            ->assertJsonPath('data.training_groups.0.id', $sharedGroup->id);
     }
 
     public function test_updating_event_with_location_group_or_instructor_from_another_non_null_organization_is_still_rejected(): void
@@ -103,9 +102,8 @@ class EventOrganizationScopedValidationTest extends TestCase
             'name' => 'Sala Alta Organizatie '.fake()->unique()->numerify('###'),
             'organization_id' => $otherOrganization->id,
         ]);
-        $otherGroup = Group::query()->create([
-            'name' => fake()->unique()->slug(),
-            'label' => 'Grupa alta organizatie',
+        $otherGroup = TrainingGroup::query()->create([
+            'name' => 'Grupa alta organizatie '.fake()->unique()->numerify('###'),
             'organization_id' => $otherOrganization->id,
         ]);
         $otherInstructor = User::factory()->create(['organization_id' => $otherOrganization->id]);
@@ -120,9 +118,9 @@ class EventOrganizationScopedValidationTest extends TestCase
             ->assertJsonValidationErrors(['location_id']);
 
         $this->withHeader('Authorization', "Bearer {$token}")
-            ->patchJson("/api/events/{$event->id}", ['group_id' => $otherGroup->id])
+            ->patchJson("/api/events/{$event->id}", ['training_group_ids' => [$otherGroup->id]])
             ->assertStatus(422)
-            ->assertJsonValidationErrors(['group_id']);
+            ->assertJsonValidationErrors(['training_group_ids.0']);
 
         $this->withHeader('Authorization', "Bearer {$token}")
             ->patchJson("/api/events/{$event->id}", ['instructor_id' => $otherInstructor->id])

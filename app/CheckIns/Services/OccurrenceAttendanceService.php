@@ -36,7 +36,7 @@ class OccurrenceAttendanceService
      */
     public function roster(EventOccurrence $occurrence): array
     {
-        $occurrence->loadMissing('event.serviceRequirements.service', 'event.group');
+        $occurrence->loadMissing('event.serviceRequirements.service');
         $event = $occurrence->event;
 
         $statuses = DB::table('event_occurrence_user')
@@ -60,7 +60,12 @@ class OccurrenceAttendanceService
             ->distinct()
             ->pluck('user_id');
 
-        $groupIds = $event?->group ? $event->group->users()->pluck('users.id') : collect();
+        // Members of every training group the event addresses.
+        $groupIds = $event === null ? collect() : DB::table('training_group_user')
+            ->join('event_training_group', 'event_training_group.training_group_id', '=', 'training_group_user.training_group_id')
+            ->where('event_training_group.event_id', $event->id)
+            ->distinct()
+            ->pluck('training_group_user.user_id');
 
         $ids = collect(array_keys($statuses))->merge($recentIds)->merge($groupIds)
             ->map(fn ($id): int => (int) $id)->unique()->values();

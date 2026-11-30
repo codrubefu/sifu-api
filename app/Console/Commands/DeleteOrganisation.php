@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Articles\Models\Article;
 use App\Events\Models\Event;
 use App\Events\Models\EventOccurrence;
+use App\Events\Models\TrainingGroup;
 use App\Service\Models\Service;
 use App\Users\Models\Group;
 use App\Users\Models\Location;
@@ -68,6 +69,7 @@ class DeleteOrganisation extends Command
         $articleIds = DB::table('articles')->where('organization_id', $organizationId)->pluck('id');
         $serviceIds = DB::table('services')->where('organization_id', $organizationId)->pluck('id');
         $eventIds = DB::table('events')->where('organization_id', $organizationId)->pluck('id');
+        $trainingGroupIds = DB::table('training_groups')->where('organization_id', $organizationId)->pluck('id');
         $eventOccurrenceIds = DB::table('event_occurrences')->where('organization_id', $organizationId)->pluck('id');
         $personalAccessTokenIds = DB::table('personal_access_tokens')->where('organization_id', $organizationId)->pluck('id');
 
@@ -78,6 +80,7 @@ class DeleteOrganisation extends Command
             'articles' => $articleIds->count(),
             'services' => $serviceIds->count(),
             'events' => $eventIds->count(),
+            'training_groups' => $trainingGroupIds->count(),
             'event_occurrences' => $eventOccurrenceIds->count(),
             'personal_access_tokens' => $personalAccessTokenIds->count(),
         ];
@@ -107,6 +110,14 @@ class DeleteOrganisation extends Command
             ->orWhereIn('user_id', $userIds)
             ->delete();
         DB::table('group_right')->whereIn('group_id', $groupIds)->delete();
+        DB::table('training_group_user')
+            ->whereIn('training_group_id', $trainingGroupIds)
+            ->orWhereIn('user_id', $userIds)
+            ->delete();
+        DB::table('event_training_group')
+            ->whereIn('training_group_id', $trainingGroupIds)
+            ->orWhereIn('event_id', $eventIds)
+            ->delete();
 
         DB::table('audit_logs')
             ->whereIn('changed_by', $userIds)
@@ -118,12 +129,15 @@ class DeleteOrganisation extends Command
             ->orWhere(fn ($query) => $this->auditLogScope($query, Service::class, $serviceIds->all()))
             ->orWhere(fn ($query) => $this->auditLogScope($query, Event::class, $eventIds->all()))
             ->orWhere(fn ($query) => $this->auditLogScope($query, EventOccurrence::class, $eventOccurrenceIds->all()))
+            ->orWhere(fn ($query) => $this->auditLogScope($query, TrainingGroup::class, $trainingGroupIds->all()))
             ->orWhere(fn ($query) => $this->auditLogScope($query, PersonalAccessToken::class, $personalAccessTokenIds->all()))
             ->delete();
 
         DB::table('personal_access_tokens')->whereIn('id', $personalAccessTokenIds)->delete();
         DB::table('event_occurrences')->whereIn('id', $eventOccurrenceIds)->delete();
         DB::table('events')->whereIn('id', $eventIds)->delete();
+        // Must go explicitly: organization_id is nullOnDelete and a NULL row would become shared with every organization.
+        DB::table('training_groups')->whereIn('id', $trainingGroupIds)->delete();
         DB::table('articles')->whereIn('id', $articleIds)->delete();
         DB::table('services')->whereIn('id', $serviceIds)->delete();
         DB::table('locations')->whereIn('id', $locationIds)->delete();

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Events\Models\TrainingGroup;
 use App\Users\Models\Group;
 use App\Users\Models\Location;
 use App\Users\Models\Organization;
@@ -36,6 +37,8 @@ class DeleteOrganisationCommandTest extends TestCase
             'organization_id' => $organization->id,
         ]);
         $user->locations()->attach($location);
+        $trainingGroup = TrainingGroup::query()->create(['organization_id' => $organization->id, 'name' => 'Incepatori']);
+        $trainingGroup->members()->attach($user);
         $rightsCount = Right::query()->count();
 
         $exitCode = Artisan::call('delete:organisation', [
@@ -51,6 +54,9 @@ class DeleteOrganisationCommandTest extends TestCase
         $this->assertDatabaseMissing('group_user', ['user_id' => $user->id]);
         $this->assertDatabaseMissing('group_right', ['group_id' => $group->id]);
         $this->assertDatabaseMissing('location_user', ['user_id' => $user->id]);
+        // Not left behind as a NULL-organization (shared) row.
+        $this->assertDatabaseMissing('training_groups', ['id' => $trainingGroup->id]);
+        $this->assertDatabaseMissing('training_group_user', ['user_id' => $user->id]);
         $this->assertSame($rightsCount, Right::query()->count());
         $this->assertSame(0, DB::table('audit_logs')->where('changed_by', $user->id)->count());
     }

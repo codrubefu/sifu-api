@@ -7,6 +7,7 @@ use App\Events\Models\EventOccurrence;
 use App\Service\Models\Service;
 use App\Users\Models\AuditLog;
 use App\Users\Models\Grade;
+use App\Events\Models\TrainingGroup;
 use App\Users\Models\Group;
 use App\Users\Models\Organization;
 use App\Users\Models\Right;
@@ -23,15 +24,21 @@ class OccurrenceAttendanceTest extends TestCase
     {
         [$admin, $token] = $this->authenticatedUserWithRights(['checkins.manage']);
         $service = Service::query()->create($this->serviceData($admin->organization_id, ['max_accesses' => 5]));
-        $kidsGroup = Group::query()->create(['name' => 'grupa-copii', 'label' => 'Copii']);
-        $event = $this->event(['requires_active_service' => true, 'group_id' => $kidsGroup->id], [[$service->id]]);
+        $kidsGroup = TrainingGroup::query()->create(['organization_id' => $admin->organization_id, 'name' => 'Copii']);
+        $adultsGroup = TrainingGroup::query()->create(['organization_id' => $admin->organization_id, 'name' => 'Adulti']);
+        $otherGroup = TrainingGroup::query()->create(['organization_id' => $admin->organization_id, 'name' => 'Avansati']);
+        $event = $this->event(['requires_active_service' => true], [[$service->id]]);
+        $event->trainingGroups()->attach([$kidsGroup->id, $adultsGroup->id]);
 
         $registered = User::factory()->create(['organization_id' => $admin->organization_id, 'last_name' => 'A']);
         $regular = User::factory()->create(['organization_id' => $admin->organization_id, 'last_name' => 'B']);
         $groupMember = User::factory()->create(['organization_id' => $admin->organization_id, 'last_name' => 'C']);
+        $adultMember = User::factory()->create(['organization_id' => $admin->organization_id, 'last_name' => 'D']);
         $stranger = User::factory()->create(['organization_id' => $admin->organization_id]);
         $this->activeService($regular, $service);
-        $kidsGroup->users()->attach($groupMember->id);
+        $kidsGroup->members()->attach($groupMember->id);
+        $adultsGroup->members()->attach([$adultMember->id, $groupMember->id]);
+        $otherGroup->members()->attach($stranger->id);
 
         $past = EventOccurrence::query()->create([
             'organization_id' => $event->organization_id, 'event_id' => $event->id, 'occurrence_date' => now()->subWeek()->toDateString(),
@@ -50,7 +57,7 @@ class OccurrenceAttendanceTest extends TestCase
             ->assertOk();
 
         $rows = collect($response->json('data'))->keyBy('user.id');
-        $this->assertSame([$registered->id, $regular->id, $groupMember->id], $rows->keys()->all());
+        $this->assertSame([$registered->id, $regular->id, $groupMember->id, $adultMember->id], $rows->keys()->all());
         $this->assertFalse($rows->has($stranger->id));
 
         $this->assertSame('registered', $rows[$registered->id]['participant_status']);

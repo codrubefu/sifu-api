@@ -6,6 +6,7 @@ use App\Events\Http\Controllers\Api\EventCategoryController;
 use App\Events\Http\Controllers\Api\EventController;
 use App\Events\Http\Controllers\Api\EventOccurrenceController;
 use App\Events\Http\Controllers\Api\EventParticipantController;
+use App\Events\Http\Controllers\Api\TrainingGroupController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth.bearer', 'organization.limits', 'instructor.scope'])->group(function (): void {
@@ -20,6 +21,24 @@ Route::middleware(['auth.bearer', 'organization.limits', 'instructor.scope'])->g
     Route::patch('/event-categories/{eventCategory}', [EventCategoryController::class, 'update'])
         ->middleware('right:events.manage');
     Route::delete('/event-categories/{eventCategory}', [EventCategoryController::class, 'destroy'])
+        ->middleware('right:events.manage');
+
+    // Club training groups ("grupe"): audience of events, not permission groups.
+    Route::get('/training-groups', [TrainingGroupController::class, 'index'])
+        ->middleware('right:events.view,events.manage');
+    Route::post('/training-groups', [TrainingGroupController::class, 'store'])
+        ->middleware('right:events.manage');
+    Route::get('/training-groups/{trainingGroup}', [TrainingGroupController::class, 'show'])
+        ->middleware('right:events.view,events.manage');
+    Route::put('/training-groups/{trainingGroup}', [TrainingGroupController::class, 'update'])
+        ->middleware('right:events.manage');
+    Route::patch('/training-groups/{trainingGroup}', [TrainingGroupController::class, 'update'])
+        ->middleware('right:events.manage');
+    Route::delete('/training-groups/{trainingGroup}', [TrainingGroupController::class, 'destroy'])
+        ->middleware('right:events.manage');
+    Route::get('/training-groups/{trainingGroup}/members', [TrainingGroupController::class, 'members'])
+        ->middleware('right:events.manage,users.view');
+    Route::put('/training-groups/{trainingGroup}/members', [TrainingGroupController::class, 'syncMembers'])
         ->middleware('right:events.manage');
 
     Route::get('/events', [EventController::class, 'index'])

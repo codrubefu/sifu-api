@@ -30,6 +30,7 @@ Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): vo
     Route::patch('/me/password', [MeController::class, 'updatePassword']);
     Route::get('/me/custom-fields', [MeController::class, 'customFields']);
     Route::get('/me/events', [MeController::class, 'events'])->middleware('module:events');
+    Route::get('/me/training-groups', [MeController::class, 'trainingGroups'])->middleware('module:events');
     Route::get('/me/services', [MeController::class, 'services'])->middleware('module:services');
     Route::get('/me/children', [MeController::class, 'children']);
     Route::get('/me/grades', [MeController::class, 'grades'])->middleware('module:grades');

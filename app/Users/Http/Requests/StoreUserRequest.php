@@ -53,6 +53,9 @@ class StoreUserRequest extends FormRequest
             'push_token' => ['nullable', 'string', 'max:2048'],
             'group_ids' => ['sometimes', 'array'],
             'group_ids.*' => ['integer', OrganizationScopedExistsRule::makeOwnedOnly('groups', 'id', $this->user()?->organization_id)],
+            // Club training groups (audience for events); grant no rights, so no PrivilegeGuard check.
+            'training_group_ids' => ['sometimes', 'array'],
+            'training_group_ids.*' => ['integer', 'distinct', OrganizationScopedExistsRule::makeOwnedOnly('training_groups', 'id', $this->user()?->organization_id)],
             'location_ids' => ['sometimes', 'array'],
             'location_ids.*' => ['integer', OrganizationScopedExistsRule::make('locations', 'id', $this->user()?->organization_id)],
             'service_ids' => ['sometimes', 'array'],

@@ -28,6 +28,7 @@ class ListUsersRequest extends FormRequest
             'service_expiring_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
             'grade_id' => ['sometimes', 'integer', OrganizationScopedExistsRule::make('grades', 'id', $organizationId)->withoutTrashed()],
             'location_id' => ['sometimes', 'integer', OrganizationScopedExistsRule::make('locations', 'id', $organizationId)],
+            'training_group_id' => ['sometimes', 'integer', OrganizationScopedExistsRule::makeOwnedOnly('training_groups', 'id', $organizationId)],
             'document_expired' => ['sometimes', 'in:0,1'],
             'sort' => ['sometimes', 'in:'.implode(',', self::SORTS)],
         ];

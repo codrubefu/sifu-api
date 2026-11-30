@@ -4,6 +4,7 @@ namespace Tests\Feature\Events;
 
 use App\Events\Models\Event;
 use App\Events\Models\EventOccurrence;
+use App\Events\Models\TrainingGroup;
 use App\Users\Models\Group;
 use App\Users\Models\Organization;
 use App\Users\Models\Right;
@@ -64,16 +65,20 @@ class InstructorScopeTest extends TestCase
     public function test_scoped_instructor_lists_only_members_linked_to_own_events(): void
     {
         [$instructor, $token] = $this->authenticatedUserWithRights([...self::INSTRUCTOR_RIGHTS, 'events.scope_own']);
-        $kids = Group::query()->create(['name' => 'grupa-copii', 'label' => 'Copii']);
-        [, $ownOccurrence] = $this->eventWithOccurrence($instructor->organization_id, $instructor->id, 'Copii', ['group_id' => $kids->id]);
-        [, $foreignOccurrence] = $this->eventWithOccurrence($instructor->organization_id, null, 'Adulți');
+        $kids = TrainingGroup::query()->create(['organization_id' => $instructor->organization_id, 'name' => 'Copii']);
+        $adults = TrainingGroup::query()->create(['organization_id' => $instructor->organization_id, 'name' => 'Adulți']);
+        [$ownEvent, $ownOccurrence] = $this->eventWithOccurrence($instructor->organization_id, $instructor->id, 'Copii');
+        [$foreignEvent, $foreignOccurrence] = $this->eventWithOccurrence($instructor->organization_id, null, 'Adulți');
+        $ownEvent->trainingGroups()->attach($kids->id);
+        $foreignEvent->trainingGroups()->attach($adults->id);
 
         $participant = User::factory()->create(['organization_id' => $instructor->organization_id]);
         $groupMember = User::factory()->create(['organization_id' => $instructor->organization_id]);
         $stranger = User::factory()->create(['organization_id' => $instructor->organization_id]);
         $ownOccurrence->participants()->attach($participant->id, ['status' => 'attended', 'registered_at' => now()]);
         $foreignOccurrence->participants()->attach($stranger->id, ['status' => 'attended', 'registered_at' => now()]);
-        $kids->users()->attach($groupMember->id);
+        $kids->members()->attach($groupMember->id);
+        $adults->members()->attach(User::factory()->create(['organization_id' => $instructor->organization_id])->id);
 
         $ids = collect($this->withHeader('Authorization', "Bearer {$token}")->getJson('/api/users?per_page=50')
             ->assertOk()->json('data'))->pluck('id')->sort()->values()->all();

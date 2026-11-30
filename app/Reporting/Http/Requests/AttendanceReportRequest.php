@@ -15,7 +15,7 @@ class AttendanceReportRequest extends FormRequest
             'location_id' => ['sometimes', 'integer', 'min:1'],
             'category_id' => ['sometimes', 'integer', 'min:1'],
             'instructor_id' => ['sometimes', 'integer', 'min:1'],
-            'group_id' => ['sometimes', 'integer', 'min:1'],
+            'training_group_id' => ['sometimes', 'integer', 'min:1'],
             'member_id' => ['sometimes', 'integer', 'min:1'],
             'format' => ['sometimes', Rule::in(['csv', 'xlsx'])],
         ];
