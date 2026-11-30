@@ -3,6 +3,7 @@
 use App\Events\Http\Middleware\EnforceInstructorScope;
 use App\Users\Http\Middleware\AuthenticateBearerToken;
 use App\Users\Http\Middleware\EnforceOrganizationLimits;
+use App\Users\Http\Middleware\EnsureRouteModelsBelongToOrganization;
 use App\Users\Http\Middleware\RequireModule;
 use App\Users\Http\Middleware\RequireRight;
 use App\Users\Http\Middleware\SecurityHeaders;
@@ -20,6 +21,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withCommands()
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(SecurityHeaders::class);
+        // Runs after SubstituteBindings; AuthenticateBearerToken implements AuthenticatesRequests,
+        // so the priority list authenticates before binding (SEC-001) and this check sees the user.
+        $middleware->appendToGroup('api', EnsureRouteModelsBelongToOrganization::class);
         $trustedProxies = array_values(array_filter(array_map('trim', explode(',', (string) env('TRUSTED_PROXIES', '')))));
         if ($trustedProxies !== []) {
             $middleware->trustProxies(at: $trustedProxies);
