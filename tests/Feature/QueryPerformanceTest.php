@@ -66,7 +66,8 @@ class QueryPerformanceTest extends TestCase
             ->assertJsonPath('meta.scope_total', $scopeTotal)
             ->assertJsonCount(2, 'data');
         $counts = collect(DB::getQueryLog())->pluck('query')
-            ->filter(fn (string $sql): bool => Str::contains(Str::lower($sql), 'count(*) as aggregate from "users"'));
+            // Laravel >= 13.4x quotes the alias ("aggregate"); accept both spellings.
+            ->filter(fn (string $sql): bool => preg_match('/count\(\*\) as "?aggregate"? from "users"/', Str::lower($sql)) === 1);
         DB::disableQueryLog();
         $this->assertCount(1, $counts);
 

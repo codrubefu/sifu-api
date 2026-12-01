@@ -8,12 +8,21 @@ use App\Users\Models\Group;
 use App\Users\Models\Organization;
 use App\Users\Models\Right;
 use App\Users\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class EventParticipantBulkFutureTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Fixtures use fixed calendar dates; freeze "now" before them so "future" stays future.
+        Carbon::setTestNow('2026-09-05 08:00:00');
+    }
 
     public function test_apply_to_future_occurrences_adds_users_to_all_future_scheduled_occurrences_only(): void
     {

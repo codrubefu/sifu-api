@@ -8,9 +8,14 @@ return [
 
     'rate_limits' => [
         'login_per_minute' => (int) env('RATE_LIMIT_LOGIN_PER_MINUTE', 5),
+        // Failed logins per account (organization + e-mail) per hour, any IP.
         'login_per_account_per_hour' => (int) env('RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR', 20),
         'callbacks_per_minute' => (int) env('RATE_LIMIT_CALLBACKS_PER_MINUTE', 60),
         'expensive_per_minute' => (int) env('RATE_LIMIT_EXPENSIVE_PER_MINUTE', 10),
+        'password_reset_per_minute' => (int) env('RATE_LIMIT_PASSWORD_RESET_PER_MINUTE', 5),
+        'password_reset_per_ip_per_hour' => (int) env('RATE_LIMIT_PASSWORD_RESET_PER_IP_PER_HOUR', 60),
+        'reports_per_minute' => (int) env('RATE_LIMIT_REPORTS_PER_MINUTE', 60),
+        'public_lookup_per_minute' => (int) env('RATE_LIMIT_PUBLIC_LOOKUP_PER_MINUTE', 60),
     ],
 
     // The beneficiary can independently tune operator and administrator policy.

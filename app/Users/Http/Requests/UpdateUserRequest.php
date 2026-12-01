@@ -2,11 +2,12 @@
 
 namespace App\Users\Http\Requests;
 
+use App\Users\Models\User;
 use App\Users\Support\OrganizationScopedExistsRule;
 use App\Users\Support\PasswordPolicy;
-use Illuminate\Foundation\Http\FormRequest;
-use App\Users\Models\User;
 use App\Users\Support\PrivilegeGuard;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
@@ -62,6 +63,8 @@ class UpdateUserRequest extends FormRequest
                 },
             ],
             'password' => ['sometimes', 'nullable', 'string', PasswordPolicy::for($this->passwordPolicyType($user))],
+            // Required when an account changes its own e-mail or password (SEC-006).
+            'current_password' => ['sometimes', 'nullable', 'string'],
             'notification_consents' => ['sometimes', 'array:sms,mail,push'],
             'notification_consents.*' => ['boolean'],
             'push_token' => ['nullable', 'string', 'max:2048'],
@@ -98,6 +101,13 @@ class UpdateUserRequest extends FormRequest
                     return;
                 }
 
+                if ($target->is($actor) && $this->changesOwnCredentials($target)
+                    && ! Hash::check((string) $this->input('current_password'), (string) $target->password)) {
+                    $validator->errors()->add('current_password', 'The current password is required to change your own e-mail address or password.');
+
+                    return;
+                }
+
                 if ($target->is($actor) && $this->has('group_ids')) {
                     $requested = collect((array) $this->input('group_ids', []))->map(fn ($id): int => (int) $id)->unique()->sort()->values();
                     $current = $target->groups()->pluck('groups.id')->map(fn ($id): int => (int) $id)->sort()->values();
@@ -114,6 +124,18 @@ class UpdateUserRequest extends FormRequest
                 $validator->errors()->add('group_ids', 'You cannot grant rights you do not hold.');
             }
         });
+    }
+
+    /**
+     * A stolen bearer token alone must not be enough to redirect password resets to
+     * another inbox or to replace the password (persistent account takeover).
+     */
+    private function changesOwnCredentials(User $target): bool
+    {
+        $emailChanges = $this->has('email')
+            && mb_strtolower(trim((string) $this->input('email'))) !== mb_strtolower(trim((string) $target->email));
+
+        return $emailChanges || $this->filled('password');
     }
 
     private function passwordPolicyType(mixed $target): string

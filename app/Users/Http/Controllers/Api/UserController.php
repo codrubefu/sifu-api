@@ -14,6 +14,7 @@ use App\Users\Http\Requests\StoreUserRequest;
 use App\Users\Http\Requests\SyncUserServicesRequest;
 use App\Users\Http\Requests\UpdateUserRequest;
 use App\Users\Http\Resources\ActivityResource;
+use App\Users\Http\Resources\UserCodeSearchResource;
 use App\Users\Http\Resources\UserResource;
 use App\Users\Mail\EmailChangedMail;
 use App\Users\Mail\PasswordSetupMail;
@@ -37,6 +38,8 @@ use Illuminate\Support\Facades\Mail;
 
 class UserController extends Controller
 {
+    private const USER_CODE_SEARCH_MIN_LENGTH = 3;
+
     public function __construct(
         private readonly OrganizationAccessService $organizationAccess,
         private readonly BusinessActivityLogger $activityLogger,
@@ -60,20 +63,28 @@ class UserController extends Controller
         return $this->userList($request, onlyRight: 'profile.view');
     }
 
+    /**
+     * Same organization, location and instructor scopes as every other member list (SEC-004).
+     * A search shorter than USER_CODE_SEARCH_MIN_LENGTH returns an empty page instead of the
+     * whole member base; LIKE wildcards in the input are matched literally.
+     */
     public function searchByUserCode(Request $request): AnonymousResourceCollection
     {
-        $users = User::query()
-            ->withoutGlobalScope(LocationAccessScope::class)
-            ->with($this->userRelationsForResponse($request->user()?->organization_id))
-            ->when($request->string('search')->isNotEmpty(), function ($query) use ($request): void {
-                $search = $request->string('search')->toString();
+        $search = trim($request->string('search')->toString());
+        // "!" as LIKE escape character: portable across MySQL and SQLite (a backslash is not).
+        $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search);
 
-                $query->where('user_code', 'like', "%{$search}%");
-            })
+        $users = $this->instructorScope->members(User::query(), $request->user())
+            ->with(['activeServices', 'activeUserGrade.grade'])
+            ->when(
+                mb_strlen($search) >= self::USER_CODE_SEARCH_MIN_LENGTH,
+                fn ($query) => $query->whereRaw("users.user_code like ? escape '!'", ["%{$escaped}%"]),
+                fn ($query) => $query->whereRaw('1 = 0'),
+            )
             ->orderBy('user_code', 'asc')
             ->paginate(Pagination::perPage($request, 15));
 
-        return UserResource::collection($users);
+        return UserCodeSearchResource::collection($users);
     }
 
     private function userList(
@@ -284,6 +295,7 @@ class UserController extends Controller
         $trainingGroupIds = $data['training_group_ids'] ?? null;
         $hasServiceAssignments = array_key_exists('service_ids', $data) || array_key_exists('services', $data);
         $serviceAssignments = $this->serviceAssignments($data);
+        unset($data['current_password']);
         unset($data['group_ids']);
         unset($data['training_group_ids']);
         unset($data['location_ids']);

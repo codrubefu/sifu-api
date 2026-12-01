@@ -9,7 +9,7 @@ class ApiEndpoints
     #[OA\Post(
         path: '/login',
         summary: 'Login and issue an expiring bearer token',
-        description: 'Authentication is organization-aware. Issued tokens expire after the configured bearer-token lifetime. Attempts are rate limited by client IP, organization and a hash of the declared email; authentication logs never contain the password or issued token.',
+        description: 'Authentication is organization-aware. Issued tokens expire after the configured bearer-token lifetime. Attempts are rate limited by client IP, organization and a hash of the declared email. Independently of the IP, an account (organization + normalized e-mail) is blocked for the rest of the hour after RATE_LIMIT_LOGIN_PER_ACCOUNT_PER_HOUR failed logins; only failures count and a successful login resets the counter. Authentication logs never contain the password or issued token.',
         tags: ['Auth'],
         requestBody: new OA\RequestBody(
             required: true,
@@ -26,7 +26,7 @@ class ApiEndpoints
         responses: [
             new OA\Response(response: 200, description: 'Bearer token issued.'),
             new OA\Response(response: 401, description: 'Invalid credentials.'),
-            new OA\Response(response: 429, description: 'Login rate limit exceeded (per IP + organization + identity per minute, or per account per hour).'),
+            new OA\Response(response: 429, description: 'Login rate limit exceeded (per IP + organization + identity per minute), or too many failed logins for the account in the last hour (Retry-After header).'),
         ],
     )]
     public function login(): void
@@ -995,13 +995,14 @@ class ApiEndpoints
     #[OA\Get(
         path: '/users/search/user-code',
         summary: 'Search users by user code',
+        description: 'Applies the same organization, location (LocationAccessScope) and instructor scopes as GET /users. A search shorter than 3 characters returns an empty page; % and _ are matched literally. Returns a minimal member card.',
         security: [['bearerAuth' => []]],
         tags: ['Users'],
         parameters: [
             new OA\QueryParameter(
                 name: 'search',
-                description: 'Search only by user code.',
-                required: false,
+                description: 'Substring of the user code; at least 3 characters, otherwise the page is empty.',
+                required: true,
                 schema: new OA\Schema(type: 'string'),
                 example: '111',
             ),
@@ -1017,7 +1018,7 @@ class ApiEndpoints
                         new OA\Property(
                             property: 'data',
                             type: 'array',
-                            items: new OA\Items(ref: '#/components/schemas/User'),
+                            items: new OA\Items(ref: '#/components/schemas/UserCodeSearchResult'),
                         ),
                     ],
                     type: 'object',
@@ -1331,22 +1332,22 @@ class ApiEndpoints
     {
     }
 
-    #[OA\Patch(path: '/users/{user}/privacy/rectification', summary: 'Administratively rectify user data (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'user', required: true, schema: new OA\Schema(type: 'integer'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/GdprRectificationRequest')), responses: [new OA\Response(response: 200, description: 'Profile rectified. Returns only profile fields. A changed e-mail triggers a notice to the previous address.'), new OA\Response(response: 403, description: 'Missing gdpr.process right, or the user holds rights the operator lacks.'), new OA\Response(response: 422, description: 'Validation failed.')])]
+    #[OA\Patch(path: '/users/{user}/privacy/rectification', summary: 'Administratively rectify user data (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'user', required: true, schema: new OA\Schema(type: 'integer'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/GdprRectificationRequest')), responses: [new OA\Response(response: 200, description: 'Profile rectified. Returns only profile fields. A changed e-mail triggers a notice to the previous address.'), new OA\Response(response: 403, description: 'Missing gdpr.process right, or the user holds rights the operator lacks.'), new OA\Response(response: 422, description: 'Validation failed, or current_password missing/incorrect when the operator changes their own e-mail.')])]
     public function gdprAdminRectification(): void
     {
     }
 
-    #[OA\Post(path: '/users/{user}/privacy/consents', summary: 'Administratively append a consent event (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'user', required: true, schema: new OA\Schema(type: 'integer'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ConsentRecordRequest')), responses: [new OA\Response(response: 201, description: 'Consent event appended.'), new OA\Response(response: 403, description: 'Missing gdpr.process right.'), new OA\Response(response: 422, description: 'Validation failed.')])]
+    #[OA\Post(path: '/users/{user}/privacy/consents', summary: 'Administratively append a consent event (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'user', required: true, schema: new OA\Schema(type: 'integer'))], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ConsentRecordRequest')), responses: [new OA\Response(response: 201, description: 'Consent event appended.'), new OA\Response(response: 403, description: 'Missing gdpr.process right, or the user holds rights the operator lacks.'), new OA\Response(response: 422, description: 'Validation failed.')])]
     public function gdprAdminConsent(): void
     {
     }
 
-    #[OA\Post(path: '/users/{user}/privacy/erasure-requests', summary: 'Administratively create an erasure request (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'user', required: true, schema: new OA\Schema(type: 'integer'))], responses: [new OA\Response(response: 202, description: 'Erasure request recorded.'), new OA\Response(response: 403, description: 'Missing gdpr.process right.'), new OA\Response(response: 404, description: 'User not found in current tenant.')])]
+    #[OA\Post(path: '/users/{user}/privacy/erasure-requests', summary: 'Administratively create an erasure request (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'user', required: true, schema: new OA\Schema(type: 'integer'))], responses: [new OA\Response(response: 202, description: 'Erasure request recorded.'), new OA\Response(response: 403, description: 'Missing gdpr.process right, or the user holds rights the operator lacks.'), new OA\Response(response: 404, description: 'User not found in current tenant.')])]
     public function gdprAdminErasure(): void
     {
     }
 
-    #[OA\Post(path: '/privacy/requests/{gdprRequest}/process', summary: 'Process a pending erasure request (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'gdprRequest', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], responses: [new OA\Response(response: 200, description: 'Retention workflow completed.'), new OA\Response(response: 403, description: 'Missing gdpr.process right.'), new OA\Response(response: 404, description: 'Request not found in current tenant.'), new OA\Response(response: 422, description: 'Request cannot be processed or actor is the subject.')])]
+    #[OA\Post(path: '/privacy/requests/{gdprRequest}/process', summary: 'Process a pending erasure request (requires gdpr.process)', security: [['bearerAuth' => []]], tags: ['GDPR'], parameters: [new OA\PathParameter(name: 'gdprRequest', required: true, schema: new OA\Schema(type: 'string', format: 'uuid'))], responses: [new OA\Response(response: 200, description: 'Retention workflow completed.'), new OA\Response(response: 403, description: 'Missing gdpr.process right, or the subject holds rights the processor lacks (erasure is irreversible).'), new OA\Response(response: 404, description: 'Request not found in current tenant.'), new OA\Response(response: 422, description: 'Request cannot be processed or actor is the subject.')])]
     public function gdprProcessErasure(): void
     {
     }

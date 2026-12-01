@@ -4,11 +4,11 @@ namespace App\Users\Http\Controllers\Api;
 
 use App\Users\Http\Controllers\Controller;
 use App\Users\Jobs\GeneratePersonalDataExport;
+use App\Users\Mail\EmailChangedMail;
 use App\Users\Models\ConsentRecord;
 use App\Users\Models\GdprExport;
 use App\Users\Models\GdprRequest;
 use App\Users\Models\User;
-use App\Users\Mail\EmailChangedMail;
 use App\Users\Services\GdprErasureService;
 use App\Users\Support\PrivilegeGuard;
 use Illuminate\Http\JsonResponse;
@@ -96,9 +96,10 @@ class GdprController extends Controller
         $emailChanges = array_key_exists('email', $data)
             && mb_strtolower((string) $data['email']) !== mb_strtolower((string) $previousEmail);
 
-        // Self-service e-mail change requires re-authentication: a stolen token
-        // alone must not be enough to redirect password resets to another inbox.
-        if ($emailChanges && ! $user && ! Hash::check((string) $request->input('current_password'), (string) $subject->password)) {
+        // Changing one's own e-mail requires re-authentication on every path, including
+        // /users/{self}/privacy/rectification: a stolen token alone must not be enough to
+        // redirect password resets to another inbox (SEC-006).
+        if ($emailChanges && $subject->is($request->user()) && ! Hash::check((string) $request->input('current_password'), (string) $subject->password)) {
             throw ValidationException::withMessages([
                 'current_password' => 'The current password is incorrect.',
             ]);
@@ -123,6 +124,7 @@ class GdprController extends Controller
     public function consent(Request $request, ?User $user = null): JsonResponse
     {
         $subject = $this->subject($request, $user);
+        $this->abortIfTargetExceedsActor($request, $user ? $subject : null);
         $data = $request->validate([
             'purpose' => ['required', 'string', 'max:100'], 'channel' => ['required', Rule::in(['sms', 'mail', 'push'])],
             'policy_version' => ['required', 'string', 'max:40'], 'granted' => ['required', 'boolean'], 'source' => ['sometimes', 'string', 'max:64'],
@@ -139,6 +141,7 @@ class GdprController extends Controller
     public function requestErasure(Request $request, ?User $user = null): JsonResponse
     {
         $subject = $this->subject($request, $user);
+        $this->abortIfTargetExceedsActor($request, $user ? $subject : null);
         $gdprRequest = GdprRequest::query()->create([
             'organization_id' => $subject->organization_id, 'user_id' => $subject->id, 'type' => 'erasure',
             'status' => 'pending', 'requested_by' => $request->user()->id,
@@ -153,9 +156,20 @@ class GdprController extends Controller
         abort_unless($gdprRequest->type === 'erasure' && $gdprRequest->status === 'pending', 422);
         $subject = User::query()->withoutGlobalScopes()->where('organization_id', $gdprRequest->organization_id)->findOrFail($gdprRequest->user_id);
         abort_if($subject->is($request->user()), 422, 'You cannot process your own erasure request.');
+        // Erasure is irreversible: never on an account holding rights the processor lacks (SEC-005).
+        $this->abortIfTargetExceedsActor($request, $subject);
         $service->execute($gdprRequest, $subject, $request->user());
 
         return response()->json(['data' => $gdprRequest->fresh()]);
+    }
+
+    private function abortIfTargetExceedsActor(Request $request, ?User $target): void
+    {
+        abort_if(
+            $target !== null && PrivilegeGuard::targetExceedsActor($request->user(), $target),
+            403,
+            'You cannot act on a user with higher privileges than yours.',
+        );
     }
 
     private function subject(Request $request, ?User $user): User

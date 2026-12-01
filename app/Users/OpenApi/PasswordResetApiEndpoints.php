@@ -9,7 +9,7 @@ class PasswordResetApiEndpoints
     #[OA\Post(
         path: '/password/forgot',
         summary: 'Request a password reset link',
-        description: 'Public endpoint, throttled with the `login` limiter. Always responds with the same generic message whether or not the account exists, to avoid user enumeration. When the account exists and is active, queues the same password-setup e-mail sent on user creation, linking to the organization\'s own frontend URL (falling back to the system default when the organization has none configured).',
+        description: 'Public endpoint, throttled with the dedicated `password-reset` limiter (per IP + organization + identity per minute, per IP per hour; never shared with login). Always responds with the same generic message whether or not the account exists, to avoid user enumeration. When the account exists and is active, queues the same password-setup e-mail sent on user creation, linking to the organization\'s own frontend URL (falling back to the system default when the organization has none configured).',
         tags: ['Auth'],
         requestBody: new OA\RequestBody(
             required: true,
@@ -37,7 +37,7 @@ class PasswordResetApiEndpoints
     #[OA\Post(
         path: '/password/reset',
         summary: 'Set a new password using a reset/setup token',
-        description: 'Public endpoint, throttled with the `login` limiter. Consumes a single-use `password_setup_tokens` token (keyed by user, not e-mail) and sets the new password. Password strength is validated with the beneficiary-appropriate policy (administrator vs operator). On success, all of the user\'s existing bearer tokens are revoked.',
+        description: 'Public endpoint, throttled with the dedicated `password-reset` limiter (per IP + organization + identity per minute, per IP per hour; never shared with login). Consumes a single-use `password_setup_tokens` token (keyed by user, not e-mail) and sets the new password. Password strength is validated with the beneficiary-appropriate policy (administrator vs operator). On success, all of the user\'s existing bearer tokens are revoked.',
         tags: ['Auth'],
         requestBody: new OA\RequestBody(
             required: true,

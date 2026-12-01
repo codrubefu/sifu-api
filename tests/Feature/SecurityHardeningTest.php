@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Users\Mail\EmailChangedMail;
+use App\Users\Models\GdprRequest;
 use App\Users\Models\Group;
 use App\Users\Models\Organization;
 use App\Users\Models\Right;
@@ -77,6 +78,95 @@ class SecurityHardeningTest extends TestCase
         $this->withToken($token)
             ->patchJson("/api/users/{$admin->id}/privacy/rectification", ['email' => 'attacker@example.com'])
             ->assertForbidden();
+    }
+
+    public function test_own_email_change_through_user_update_requires_current_password(): void
+    {
+        Mail::fake();
+        [$user, $token] = $this->actorWithRights(['users.manage', 'users.view']);
+
+        foreach (["/api/users/{$user->id}", "/api/administrators/{$user->id}"] as $uri) {
+            $this->withToken($token)->patchJson($uri, ['email' => 'attacker@example.com'])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('current_password');
+            $this->withToken($token)->patchJson($uri, ['email' => 'attacker@example.com', 'current_password' => 'wrong'])
+                ->assertUnprocessable()
+                ->assertJsonValidationErrors('current_password');
+        }
+        $this->withToken($token)->patchJson("/api/users/{$user->id}", ['password' => 'NewPassw0rd!x'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('current_password');
+
+        $this->assertNotSame('attacker@example.com', $user->fresh()->email);
+        Mail::assertNothingQueued();
+
+        $this->withToken($token)
+            ->patchJson("/api/users/{$user->id}", ['email' => 'renamed@example.com', 'current_password' => 'password'])
+            ->assertOk();
+        $this->assertSame('renamed@example.com', $user->fresh()->email);
+    }
+
+    public function test_own_update_without_credential_change_needs_no_password(): void
+    {
+        [$user, $token] = $this->actorWithRights(['users.manage', 'users.view']);
+
+        $this->withToken($token)
+            ->patchJson("/api/users/{$user->id}", ['first_name' => 'Ion', 'email' => strtoupper($user->email)])
+            ->assertOk();
+    }
+
+    public function test_own_email_change_through_admin_rectification_requires_current_password(): void
+    {
+        Mail::fake();
+        [$user, $token] = $this->actorWithRights(['gdpr.process']);
+
+        $this->withToken($token)
+            ->patchJson("/api/users/{$user->id}/privacy/rectification", ['email' => 'attacker@example.com'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('current_password');
+
+        $this->assertNotSame('attacker@example.com', $user->fresh()->email);
+    }
+
+    public function test_gdpr_processor_cannot_request_or_process_erasure_of_a_more_privileged_user(): void
+    {
+        [$actor, $token] = $this->actorWithRights(['gdpr.process']);
+        $owner = User::factory()->create(['organization_id' => $actor->organization_id]);
+        $owner->groups()->attach($this->groupWithRights($actor->organization_id, ['users.manage', 'gdpr.process']));
+
+        $this->withToken($token)
+            ->postJson("/api/users/{$owner->id}/privacy/erasure-requests")
+            ->assertForbidden();
+        $this->withToken($token)
+            ->postJson("/api/users/{$owner->id}/privacy/consents", ['purpose' => 'marketing', 'channel' => 'mail', 'policy_version' => 'v1', 'granted' => false])
+            ->assertForbidden();
+
+        // A request created by the owner themself (self-service) cannot be processed by the lesser actor.
+        $pending = GdprRequest::query()->create([
+            'organization_id' => $owner->organization_id, 'user_id' => $owner->id, 'type' => 'erasure',
+            'status' => 'pending', 'requested_by' => $owner->id,
+        ]);
+        $this->withToken($token)
+            ->postJson("/api/privacy/requests/{$pending->id}/process")
+            ->assertForbidden();
+
+        $this->assertSame('pending', $pending->fresh()->status);
+        $this->assertNotNull($owner->fresh()->email);
+    }
+
+    public function test_gdpr_processor_can_still_erase_an_equally_privileged_member(): void
+    {
+        [$actor, $token] = $this->actorWithRights(['gdpr.process']);
+        $member = User::factory()->create(['organization_id' => $actor->organization_id]);
+
+        $requestId = $this->withToken($token)
+            ->postJson("/api/users/{$member->id}/privacy/erasure-requests")
+            ->assertAccepted()
+            ->json('data.id');
+
+        $this->withToken($token)
+            ->postJson("/api/privacy/requests/{$requestId}/process")
+            ->assertOk();
     }
 
     public function test_per_page_is_capped(): void

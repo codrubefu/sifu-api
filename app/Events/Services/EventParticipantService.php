@@ -21,8 +21,7 @@ class EventParticipantService
 {
     public function __construct(
         private readonly EventEligibilityService $eligibility,
-    ) {
-    }
+    ) {}
 
     /**
      * Single-pass check used when adding one brand-new participant: duplicate
@@ -90,6 +89,21 @@ class EventParticipantService
     public function isInTrainingGroups(User $user, EventOccurrence $occurrence): bool
     {
         return $this->eligibility->isInOccurrenceTrainingGroups($user, $occurrence);
+    }
+
+    /**
+     * Eligibility and training-group membership of many users at once, in a constant
+     * number of queries (bulk operations, PERF-001). Same definitions as isEligible(),
+     * missingServiceGroups() and isInTrainingGroups().
+     *
+     * @param  array<int, int>  $userIds
+     * @return array<int, array{eligible: bool, missing_service_groups: array<int, int>, in_training_groups: bool}>
+     */
+    public function evaluateUsers(array $userIds, EventOccurrence $occurrence): array
+    {
+        $occurrence->loadMissing('event.serviceRequirements.service');
+
+        return $this->eligibility->evaluateUsersForEvent($userIds, $occurrence->event);
     }
 
     /**

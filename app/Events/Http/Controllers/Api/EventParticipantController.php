@@ -277,9 +277,10 @@ class EventParticipantController extends Controller
         $accessOverrideUserIds = [];
         $missingServiceUserIds = [];
         $notInTrainingGroupUserIds = [];
+        $evaluation = $this->participants->evaluateUsers($users->modelKeys(), $occurrence);
         foreach ($users as $user) {
-            $missingServices = ! $this->participants->isEligible($user, $occurrence);
-            $notInTrainingGroup = ! $this->participants->isInTrainingGroups($user, $occurrence);
+            $missingServices = ! $evaluation[(int) $user->id]['eligible'];
+            $notInTrainingGroup = ! $evaluation[(int) $user->id]['in_training_groups'];
 
             if ($missingServices) {
                 $missingServiceUserIds[] = (int) $user->id;
@@ -382,32 +383,53 @@ class EventParticipantController extends Controller
             ->get();
 
         $summary = [];
+        $userIds = $users->modelKeys();
+        // One batch evaluation for the whole series (same event); users whose service access
+        // was consumed are re-evaluated before the next occurrence, as the per-user checks
+        // did before (PERF-001).
+        $evaluation = $futureOccurrences->isEmpty() ? [] : $this->participants->evaluateUsers($userIds, $occurrence);
+        $consumedUserIds = [];
+        $consumes = (bool) $occurrence->event->requires_active_service;
+        $maxParticipants = $occurrence->event->max_participants;
 
         foreach ($futureOccurrences as $futureOccurrence) {
             $addedUserIds = [];
             $skipped = [];
 
+            if ($consumedUserIds !== []) {
+                $evaluation = array_replace($evaluation, $this->participants->evaluateUsers($consumedUserIds, $futureOccurrence));
+                $consumedUserIds = [];
+            }
+
+            $registered = $futureOccurrence->participants()->whereKey($userIds)->pluck('users.id')
+                ->mapWithKeys(fn ($id): array => [(int) $id => true])->all();
+            $availablePlaces = $maxParticipants === null || ! in_array($status, $activeStatuses, true)
+                ? null
+                : $maxParticipants - $futureOccurrence->activeParticipants()->count();
+
             foreach ($users as $user) {
-                if ($this->participants->isAlreadyRegistered($futureOccurrence, $user->id)) {
+                $result = $evaluation[(int) $user->id];
+
+                if (isset($registered[(int) $user->id])) {
                     $skipped[] = ['user_id' => $user->id, 'reason' => 'already_registered'];
                     continue;
                 }
 
-                if (! $this->participants->isEligible($user, $futureOccurrence)) {
+                if (! $result['eligible']) {
                     $skipped[] = [
                         'user_id' => $user->id,
                         'reason' => 'missing_required_service',
-                        'missing_service_groups' => $this->participants->missingServiceGroups($user, $futureOccurrence),
+                        'missing_service_groups' => $result['missing_service_groups'],
                     ];
                     continue;
                 }
 
-                if (! $this->participants->isInTrainingGroups($user, $futureOccurrence)) {
+                if (! $result['in_training_groups']) {
                     $skipped[] = ['user_id' => $user->id, 'reason' => 'not_in_training_group'];
                     continue;
                 }
 
-                if (in_array($status, $activeStatuses, true) && ! $this->participants->hasAvailableCapacity($futureOccurrence)) {
+                if ($availablePlaces !== null && $availablePlaces < 1) {
                     $skipped[] = ['user_id' => $user->id, 'reason' => 'capacity_full'];
                     continue;
                 }
@@ -427,6 +449,12 @@ class EventParticipantController extends Controller
                 }
 
                 $addedUserIds[] = $user->id;
+                if ($availablePlaces !== null) {
+                    $availablePlaces--;
+                }
+                if ($consumes) {
+                    $consumedUserIds[] = (int) $user->id;
+                }
             }
 
             $summary[] = [
