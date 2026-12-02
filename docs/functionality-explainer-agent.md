@@ -214,7 +214,8 @@ Routes:
 - `GET /api/me`
 - `PATCH /api/me/password`
 - `GET /api/me/custom-fields`
-- `GET /api/me/events`
+- `GET /api/me/events` (`period=upcoming|past`)
+- `GET /api/me/attendance-summary`
 - `GET /api/me/services`
 
 Functional behavior:
@@ -222,6 +223,8 @@ Functional behavior:
 - Authenticated users can inspect their own profile.
 - They can update their password.
 - They can retrieve their custom fields, registered events, and services.
+- `GET /api/me/events?period=upcoming` lists sessions not yet ended (soonest first); `period=past` lists ended sessions (newest first); without `period` all sessions, newest first; any other value → `422`. `event` includes `location` and `instructor` (id, name). Queries live in `App\Events\Services\MemberActivityService` and are constrained to the subject's organization.
+- `GET /api/me/attendance-summary` (module `events`, `child_id` supported) returns `attended`, `no_show`, `cancelled`, `unmarked` (still `registered`), `attendance_rate` (attended / (attended + no_show), percent, `null` when nothing is marked), `attended_last_30_days`, `last_attended_at` and `next_occurrence` (next `scheduled` session where the member is `registered`/`attended`). Counts cover sessions already started; cancelled sessions are excluded. Tests: `tests/Feature/MemberActivityTest.php`.
 - Member self-service is read-only apart from the password, consent events and requests (export, erasure): there is no self-service rectification of name, e-mail or phone. Corrections are made by an operator with `gdpr.process` through `PATCH /api/users/{user}/privacy/rectification`; `PATCH /api/me/privacy/rectification` does not exist (`404`).
 
 ### Groups and Rights

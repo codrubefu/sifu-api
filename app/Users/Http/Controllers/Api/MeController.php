@@ -2,28 +2,29 @@
 
 namespace App\Users\Http\Controllers\Api;
 
-use App\Events\Http\Resources\TrainingGroupResource;
-use App\Events\Models\Event;
-
-use App\Users\Support\Pagination;
 use App\CustomFields\Http\Resources\CustomFieldValueResource;
 use App\CustomFields\Services\CustomFieldDefinitionService;
 use App\CustomFields\Services\CustomFieldValueService;
 use App\Events\Http\Resources\EventOccurrenceResource;
+use App\Events\Http\Resources\TrainingGroupResource;
+use App\Events\Models\Event;
+use App\Events\Services\MemberActivityService;
 use App\Service\Http\Resources\ServiceResource;
 use App\Users\Http\Controllers\Controller;
 use App\Users\Http\Requests\UpdateMePasswordRequest;
 use App\Users\Http\Resources\UserDocumentResource;
 use App\Users\Http\Resources\UserGradeResource;
 use App\Users\Http\Resources\UserResource;
+use App\Users\Models\Scopes\LocationAccessScope;
 use App\Users\Models\User;
 use App\Users\Models\UserDocument;
-use App\Users\Models\Scopes\LocationAccessScope;
 use App\Users\Services\OrganizationAccessService;
+use App\Users\Support\Pagination;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MeController extends Controller
@@ -34,8 +35,8 @@ class MeController extends Controller
         private readonly CustomFieldDefinitionService $customFieldDefinitions,
         private readonly CustomFieldValueService $customFieldValues,
         private readonly OrganizationAccessService $organizationAccess,
-    ) {
-    }
+        private readonly MemberActivityService $memberActivity,
+    ) {}
 
     private function resolveSubject(Request $request): User
     {
@@ -104,17 +105,37 @@ class MeController extends Controller
         );
     }
 
+    /**
+     * `period=upcoming` (not yet ended, soonest first) or `period=past` (ended, newest first);
+     * without `period` all sessions are listed newest first.
+     */
     public function events(Request $request): AnonymousResourceCollection
     {
-        $trainingGroupIds = Event::trainingGroupFilterFrom($request);
-        $occurrences = $this->resolveSubject($request)
-            ->eventOccurrences()
-            ->with(['event.serviceRequirements.service', 'event.trainingGroups'])
-            ->when($trainingGroupIds !== [], fn ($query) => $query->whereHas('event', fn ($events) => $events->forTrainingGroups($trainingGroupIds)))
-            ->orderByDesc('start_datetime')
-            ->paginate(Pagination::perPage($request, 15));
+        $validated = $request->validate([
+            'period' => ['sometimes', 'nullable', Rule::in(MemberActivityService::PERIODS)],
+        ]);
+
+        $occurrences = $this->memberActivity->occurrences(
+            $this->resolveSubject($request),
+            $validated['period'] ?? null,
+            Event::trainingGroupFilterFrom($request),
+            Pagination::perPage($request, 15),
+        );
 
         return EventOccurrenceResource::collection($occurrences);
+    }
+
+    /**
+     * Attendance counters and the next expected session; `child_id` works like on the other /me endpoints.
+     */
+    public function attendanceSummary(Request $request): JsonResponse
+    {
+        $summary = $this->memberActivity->attendanceSummary($this->resolveSubject($request));
+        $summary['next_occurrence'] = $summary['next_occurrence']
+            ? new EventOccurrenceResource($summary['next_occurrence'])
+            : null;
+
+        return response()->json(['data' => $summary]);
     }
 
     /**

@@ -196,14 +196,16 @@ class ApiEndpoints
         security: [['bearerAuth' => []]],
         tags: ['Auth'],
         parameters: [
+            new OA\QueryParameter(name: 'period', required: false, description: '`upcoming`: sessions not yet ended, soonest first. `past`: ended sessions, newest first. Omitted: all sessions, newest first.', schema: new OA\Schema(type: 'string', enum: ['upcoming', 'past'])),
             new OA\QueryParameter(name: 'training_group_id', required: false, description: 'Only occurrences of events addressing any of these training groups (one ID or comma-separated IDs).', schema: new OA\Schema(type: 'string')),
+            new OA\QueryParameter(name: 'child_id', required: false, description: 'A child of the authenticated user.', schema: new OA\Schema(type: 'integer')),
             new OA\QueryParameter(name: 'per_page', required: false, schema: new OA\Schema(type: 'integer'), example: 15),
             new OA\QueryParameter(name: 'page', required: false, schema: new OA\Schema(type: 'integer'), example: 1),
         ],
         responses: [
             new OA\Response(
                 response: 200,
-                description: 'Paginated event occurrences attached to the authenticated user.',
+                description: 'Paginated event occurrences attached to the authenticated user. `event` includes `location` and `instructor` (id, name).',
                 content: new OA\JsonContent(
                     properties: [
                         new OA\Property(
@@ -219,6 +221,43 @@ class ApiEndpoints
         ],
     )]
     public function meEvents(): void
+    {
+    }
+
+    #[OA\Get(
+        path: '/me/attendance-summary',
+        summary: 'Attendance summary of the authenticated user (or child)',
+        description: 'Counts cover sessions that already started; cancelled sessions are excluded. `unmarked` = still `registered` (attendance not taken). `attendance_rate` = attended / (attended + no_show) in percent, null when nothing is marked. Module `events`.',
+        security: [['bearerAuth' => []]],
+        tags: ['Auth'],
+        parameters: [
+            new OA\QueryParameter(name: 'child_id', required: false, description: 'A child of the authenticated user.', schema: new OA\Schema(type: 'integer')),
+        ],
+        responses: [
+            new OA\Response(
+                response: 200,
+                description: 'Attendance summary.',
+                content: new OA\JsonContent(
+                    properties: [
+                        new OA\Property(property: 'data', properties: [
+                            new OA\Property(property: 'attended', type: 'integer'),
+                            new OA\Property(property: 'no_show', type: 'integer'),
+                            new OA\Property(property: 'cancelled', type: 'integer'),
+                            new OA\Property(property: 'unmarked', type: 'integer'),
+                            new OA\Property(property: 'attendance_rate', type: 'integer', nullable: true),
+                            new OA\Property(property: 'attended_last_30_days', type: 'integer'),
+                            new OA\Property(property: 'last_attended_at', type: 'string', nullable: true, example: '2026-11-28 18:00:00'),
+                            new OA\Property(property: 'next_occurrence', ref: '#/components/schemas/EventOccurrence', nullable: true),
+                        ], type: 'object'),
+                    ],
+                    type: 'object',
+                ),
+            ),
+            new OA\Response(response: 401, description: 'Unauthenticated.'),
+            new OA\Response(response: 404, description: '`child_id` is not a child of the authenticated user.'),
+        ],
+    )]
+    public function meAttendanceSummary(): void
     {
     }
 
