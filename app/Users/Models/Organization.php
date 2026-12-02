@@ -35,7 +35,7 @@ class Organization extends Model
 
     protected function casts(): array
     {
-        return ['is_demo' => 'boolean', 'send_user_created_email' => 'boolean'];
+        return ['is_demo' => 'boolean', 'send_user_created_email' => 'boolean', 'style_settings' => 'array'];
     }
 
     public function users(): HasMany
