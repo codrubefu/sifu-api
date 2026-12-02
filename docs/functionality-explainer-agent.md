@@ -110,7 +110,7 @@ Each organization may have its own UI styles in the nullable JSON column `organi
 Other abuse controls (security audit 2026-11-29):
 
 - `per_page` is bounded on every list endpoint by `App\Users\Support\Pagination::perPage()` (min 1, max 100; `GET /event-occurrences` keeps its default 200 with a max of 500 for calendar views). A larger value is silently capped (`meta.per_page` shows the applied value).
-- `POST /api/me/privacy/exports`, `POST /api/users/{user}/privacy/exports` and `PATCH /api/me/privacy/rectification` use the `expensive` limiter.
+- `POST /api/me/privacy/exports` and `POST /api/users/{user}/privacy/exports` use the `expensive` limiter.
 - Swagger UI / OpenAPI JSON (`l5-swagger` routes) pass through `RestrictApiDocs`: they answer `404` unless `security.api_docs.enabled` (`API_DOCS_ENABLED`, default on outside `APP_ENV=production`, off in production).
 
 ### Authorization
@@ -222,6 +222,7 @@ Functional behavior:
 - Authenticated users can inspect their own profile.
 - They can update their password.
 - They can retrieve their custom fields, registered events, and services.
+- Member self-service is read-only apart from the password, consent events and requests (export, erasure): there is no self-service rectification of name, e-mail or phone. Corrections are made by an operator with `gdpr.process` through `PATCH /api/users/{user}/privacy/rectification`; `PATCH /api/me/privacy/rectification` does not exist (`404`).
 
 ### Groups and Rights
 
@@ -248,7 +249,7 @@ Functional behavior:
   - User create/update (`/users`, `/clients`, `/administrators`): `group_ids` may only contain groups whose rights the actor holds → otherwise `422` on `group_ids`.
   - User update / delete and admin GDPR rectification of a user who holds rights the actor lacks → `422` on `user` (update) or `403` (delete, `PATCH /users/{user}/privacy/rectification`). This blocks taking over an administrator through `password`/`email`/`active`.
   - GDPR administrative consent (`POST /users/{user}/privacy/consents`), erasure request (`POST /users/{user}/privacy/erasure-requests`) and erasure processing (`POST /privacy/requests/{id}/process`, checked against the request's subject) answer `403` when the target holds rights the actor lacks: erasure is irreversible (SEC-005, audit 2026-11-30).
-  - Changing one's **own** e-mail or password through `PATCH /users/{self}` or `/administrators/{self}` requires `current_password` (verified) → otherwise `422` on `current_password`. Same for an own e-mail change through `PATCH /users/{self}/privacy/rectification`. A stolen bearer token alone can no longer redirect password resets or replace the password (SEC-006). Updates that do not change e-mail/password need no password.
+  - Changing one's **own** e-mail or password through `PATCH /users/{self}` or `/administrators/{self}` requires `current_password` (verified) → otherwise `422` on `current_password`. Same for an operator's own e-mail change through `PATCH /users/{self}/privacy/rectification`. A stolen bearer token alone can no longer redirect password resets or replace the password (SEC-006). Updates that do not change e-mail/password need no password.
   - An actor cannot change their own groups (`group_ids` different from the current set → `422`; sending the unchanged set is accepted).
   - Group create/update: `right_ids` may only contain rights the actor holds → `422`. Updating or deleting a group that currently carries rights the actor lacks → `422` on `group` (update) / `403` (delete).
   - Tests: `tests/Feature/PrivilegeEscalationTest.php`.
@@ -871,7 +872,6 @@ Endpoint-uri self-service, disponibile oricărui utilizator autentificat:
 
 - `GET /api/me/privacy/data` întoarce profilul propriu și istoricul consimțămintelor;
 - `POST /api/me/privacy/exports` creează o cerere și pune în coadă exportul propriu;
-- `PATCH /api/me/privacy/rectification` rectifică numele, telefonul sau e-mailul propriu; schimbarea e-mailului (valoare diferită de cea curentă, case-insensitive) cere `current_password` corect, altfel `422` pe `current_password`. Aceeași regulă se aplică și pe `PATCH /api/users/{self}/privacy/rectification` (operatorul își schimbă propriul e-mail prin ruta administrativă; SEC-006);
 - `POST /api/me/privacy/consents` adaugă un eveniment de acord sau retragere;
 - `POST /api/me/privacy/erasure-requests` înregistrează o cerere de ștergere;
 - `GET /api/privacy/exports/{export}` întoarce statusul și, pentru un export gata și neexpirat, linkul temporar semnat;
@@ -881,6 +881,8 @@ Endpoint-uri administrative:
 
 - `GET /api/users/{user}/privacy/data` și `POST /api/users/{user}/privacy/exports` cer dreptul `gdpr.export`;
 - `PATCH /api/users/{user}/privacy/rectification`, `POST /api/users/{user}/privacy/consents`, `POST /api/users/{user}/privacy/erasure-requests` și `POST /api/privacy/requests/{gdprRequest}/process` cer dreptul `gdpr.process`;
+- nu există rectificare self-service: un membru (elev) nu își poate modifica numele, e-mailul sau telefonul și cere corectarea clubului. `PATCH /api/me/privacy/rectification` a fost eliminat (`404`), iar un membru fără `gdpr.process` primește `403` pe `PATCH /api/users/{self}/privacy/rectification`;
+- când operatorul își schimbă propriul e-mail prin `PATCH /api/users/{self}/privacy/rectification`, valoarea diferită (case-insensitive) cere `current_password` corect, altfel `422` pe `current_password` (SEC-006);
 - toate verifică explicit că utilizatorul, cererea sau exportul aparține organizației operatorului; accesul cross-tenant răspunde cu 404.
 - rectificarea administrativă, consimțământul administrativ, cererea de ștergere și procesarea ștergerii pentru un utilizator cu drepturi pe care operatorul nu le are răspund `403` (vezi „Privilege escalation guard”; SEC-005).
 

@@ -24,49 +24,57 @@ class SecurityHardeningTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_self_service_email_change_requires_current_password(): void
+    public function test_member_cannot_rectify_own_profile_data(): void
     {
         Mail::fake();
         [$user, $token] = $this->actorWithRights([]);
+        $original = $user->only(['first_name', 'last_name', 'email', 'phone']);
 
         $this->withToken($token)
-            ->patchJson('/api/me/privacy/rectification', ['email' => 'attacker@example.com'])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('current_password');
+            ->patchJson('/api/me/privacy/rectification', ['first_name' => 'Ion', 'email' => 'attacker@example.com', 'current_password' => 'password'])
+            ->assertNotFound();
 
         $this->withToken($token)
-            ->patchJson('/api/me/privacy/rectification', ['email' => 'attacker@example.com', 'current_password' => 'wrong'])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors('current_password');
+            ->patchJson("/api/users/{$user->id}/privacy/rectification", ['first_name' => 'Ion'])
+            ->assertForbidden();
 
-        $this->assertNotSame('attacker@example.com', $user->fresh()->email);
+        $this->assertSame($original, $user->fresh()->only(['first_name', 'last_name', 'email', 'phone']));
+        $this->assertDatabaseMissing('gdpr_requests', ['user_id' => $user->id, 'type' => 'rectification']);
         Mail::assertNothingQueued();
     }
 
-    public function test_self_service_email_change_with_password_notifies_previous_address(): void
+    public function test_member_keeps_read_only_self_service_and_password_change(): void
     {
-        Mail::fake();
         [$user, $token] = $this->actorWithRights([]);
-        $previous = $user->email;
+
+        $this->withToken($token)->getJson('/api/me')->assertOk();
+        $this->withToken($token)->getJson('/api/me/privacy/data')->assertOk()
+            ->assertJsonPath('data.profile.email', $user->email);
 
         $this->withToken($token)
-            ->patchJson('/api/me/privacy/rectification', ['email' => 'new-address@example.com', 'current_password' => 'password'])
+            ->patchJson('/api/me/password', [
+                'current_password' => 'password',
+                'password' => 'N3w-Secure-Passw0rd!',
+                'password_confirmation' => 'N3w-Secure-Passw0rd!',
+            ])
+            ->assertSuccessful();
+    }
+
+    public function test_admin_rectification_of_member_email_notifies_previous_address(): void
+    {
+        Mail::fake();
+        [$operator, $token] = $this->actorWithRights(['gdpr.process']);
+        $member = User::factory()->create(['organization_id' => $operator->organization_id, 'email' => fake()->unique()->safeEmail()]);
+        $previous = $member->email;
+
+        $this->withToken($token)
+            ->patchJson("/api/users/{$member->id}/privacy/rectification", ['email' => 'new-address@example.com'])
             ->assertOk()
             ->assertJsonPath('data.email', 'new-address@example.com')
             ->assertJsonMissingPath('data.push_token')
             ->assertJsonMissingPath('data.notification_consents');
 
         Mail::assertQueued(EmailChangedMail::class, fn (EmailChangedMail $mail) => $mail->hasTo($previous));
-    }
-
-    public function test_self_service_rectification_without_email_change_needs_no_password(): void
-    {
-        [$user, $token] = $this->actorWithRights([]);
-
-        $this->withToken($token)
-            ->patchJson('/api/me/privacy/rectification', ['first_name' => 'Ion', 'email' => $user->email])
-            ->assertOk()
-            ->assertJsonPath('data.first_name', 'Ion');
     }
 
     public function test_gdpr_processor_cannot_rectify_a_more_privileged_user(): void

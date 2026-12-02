@@ -1294,15 +1294,6 @@ class ApiEndpoints
     {
     }
 
-    #[OA\Patch(path: '/me/privacy/rectification', summary: 'Rectify own profile data', description: 'Changing `email` requires `current_password`. The previous address receives a change notice. Rate limited (expensive limiter).', security: [['bearerAuth' => []]], tags: ['GDPR'], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/GdprRectificationRequest')), responses: [
-        new OA\Response(response: 200, description: 'Profile rectified. Returns only profile fields (id, user_code, first_name, last_name, phone, email, active, created_at, updated_at).'),
-        new OA\Response(response: 422, description: 'Validation failed (including missing or wrong `current_password` on e-mail change).'),
-        new OA\Response(response: 429, description: 'Too many requests.'),
-    ])]
-    public function gdprSelfRectification(): void
-    {
-    }
-
     #[OA\Post(path: '/me/privacy/consents', summary: 'Append an own consent or withdrawal event', security: [['bearerAuth' => []]], tags: ['GDPR'], requestBody: new OA\RequestBody(required: true, content: new OA\JsonContent(ref: '#/components/schemas/ConsentRecordRequest')), responses: [
         new OA\Response(response: 201, description: 'Consent event appended.', content: new OA\JsonContent(properties: [new OA\Property(property: 'data', ref: '#/components/schemas/ConsentRecord')], type: 'object')),
         new OA\Response(response: 422, description: 'Validation failed.'),

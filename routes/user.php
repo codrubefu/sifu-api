@@ -39,7 +39,8 @@ Route::middleware(['auth.bearer', 'organization.limits'])->group(function (): vo
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/me/privacy/data', [GdprController::class, 'access']);
     Route::post('/me/privacy/exports', [GdprController::class, 'export'])->middleware('throttle:expensive');
-    Route::patch('/me/privacy/rectification', [GdprController::class, 'rectify'])->middleware('throttle:expensive');
+    // No self-service rectification: members cannot edit their own profile data; an operator
+    // with gdpr.process corrects it through /users/{user}/privacy/rectification.
     Route::post('/me/privacy/consents', [GdprController::class, 'consent']);
     Route::post('/me/privacy/erasure-requests', [GdprController::class, 'requestErasure']);
     Route::get('/privacy/exports/{export}', [GdprController::class, 'exportStatus']);

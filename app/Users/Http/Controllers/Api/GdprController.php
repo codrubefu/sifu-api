@@ -74,10 +74,14 @@ class GdprController extends Controller
         return Storage::disk($export->disk)->download($export->path, 'personal-data.json');
     }
 
-    public function rectify(Request $request, ?User $user = null): JsonResponse
+    /**
+     * Administrative rectification only (`gdpr.process`). There is no self-service route:
+     * members cannot edit their own profile data and ask the club for corrections.
+     */
+    public function rectify(Request $request, User $user): JsonResponse
     {
         $subject = $this->subject($request, $user);
-        abort_if($user && PrivilegeGuard::targetExceedsActor($request->user(), $subject), 403, 'You cannot modify a user with higher privileges than yours.');
+        abort_if(PrivilegeGuard::targetExceedsActor($request->user(), $subject), 403, 'You cannot modify a user with higher privileges than yours.');
         $data = $request->validate([
             'first_name' => ['sometimes', 'string', 'max:255'], 'last_name' => ['sometimes', 'string', 'max:255'],
             'phone' => [
