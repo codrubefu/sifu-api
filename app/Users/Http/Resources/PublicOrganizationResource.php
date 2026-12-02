@@ -11,6 +11,9 @@ use Illuminate\Http\Resources\Json\JsonResource;
  */
 class PublicOrganizationResource extends JsonResource
 {
+    /** Keeps numeric shade keys (\"50\"…\"950\") inside style_settings as an object. */
+    public bool $preserveKeys = true;
+
     public function toArray(Request $request): array
     {
         return [
@@ -18,6 +21,8 @@ class PublicOrganizationResource extends JsonResource
             'slug' => $this->slug,
             'url' => $this->url,
             'name' => $this->name,
+            // Optional UI theme; null means the SPA uses its default style.
+            'style_settings' => $this->style_settings,
         ];
     }
 }
