@@ -5,6 +5,7 @@ namespace App\Users\Services;
 use App\Events\Models\Event;
 use App\Events\Models\EventCategory;
 use App\Events\Services\EventOccurrenceGeneratorService;
+use App\Service\Models\Service;
 use App\Users\Models\Grade;
 use App\Users\Models\Group;
 use App\Users\Models\Location;
@@ -24,7 +25,8 @@ use InvalidArgumentException;
  *
  * Each club gets: an organization, an administrator with every tenant right, a "Qwan Ki Do"
  * location group with one branch (filială), the "Stagii" and "Antrenamente" event categories,
- * one sample event in each category, and the Qwan Ki Do grades (see gradeNames()).
+ * the weekly trainings (see trainings()), one sample seminar, the club fees (see services())
+ * and the Qwan Ki Do grades (see gradeNames()).
  */
 class QwanKiDoClubProvisioningService
 {
@@ -33,6 +35,32 @@ class QwanKiDoClubProvisioningService
     public const CATEGORY_SEMINARS = 'Stagii';
 
     public const CATEGORY_TRAININGS = 'Antrenamente';
+
+    /**
+     * Fees every club starts with (RON, renewed by duration).
+     *
+     * @return array<int, array{name: string, description: string, price: int, duration_days: int}>
+     */
+    public static function services(): array
+    {
+        return [
+            ['name' => 'Taxa anuala QKD', 'description' => 'Taxa anuală Qwan Ki Do', 'price' => 170, 'duration_days' => 365],
+            ['name' => 'Taxa lunara', 'description' => 'Taxa lunară de antrenament', 'price' => 200, 'duration_days' => 30],
+        ];
+    }
+
+    /**
+     * Weekly trainings every club starts with (category "Antrenamente").
+     *
+     * @return array<int, array{title: string, description: string, days: array<int, string>, start_time: string, end_time: string}>
+     */
+    public static function trainings(): array
+    {
+        return [
+            ['title' => 'Antrenament copii', 'description' => 'Antrenament Qwan Ki Do copii', 'days' => ['tuesday', 'thursday'], 'start_time' => '19:00:00', 'end_time' => '20:00:00'],
+            ['title' => 'Antrenament adulți', 'description' => 'Antrenament Qwan Ki Do adulți', 'days' => ['monday', 'wednesday', 'friday'], 'start_time' => '19:00:00', 'end_time' => '21:00:00'],
+        ];
+    }
 
     /**
      * Grades in progression order (created in this order, so ID order is rank order).
@@ -265,27 +293,12 @@ class QwanKiDoClubProvisioningService
             ]);
 
             $this->ensureGrades($organization);
+            $this->ensureServices($organization);
 
-            $today = Carbon::today();
-            $seminarDay = $today->copy()->addMonth()->next(Carbon::SATURDAY);
+            $seminarDay = Carbon::today()->addMonth()->next(Carbon::SATURDAY);
 
             $events = [
-                $this->createEvent([
-                    'organization_id' => $organization->id,
-                    'category_id' => $trainings->id,
-                    'location_id' => $location->id,
-                    'instructor_id' => $user->id,
-                    'title' => 'Antrenament',
-                    'description' => 'Antrenament Qwan Ki Do',
-                    'start_time' => '18:00:00',
-                    'end_time' => '19:30:00',
-                    'recurrence_type' => 'weekly',
-                    'recurrence_days' => ['tuesday', 'thursday'],
-                    'start_date' => $today->toDateString(),
-                    'end_date' => $today->copy()->addMonths(3)->toDateString(),
-                    'status' => 'active',
-                    'max_participants' => 30,
-                ]),
+                ...$this->createMissingTrainings($organization, $trainings, $location, $user),
                 $this->createEvent([
                     'organization_id' => $organization->id,
                     'category_id' => $seminars->id,
@@ -385,21 +398,8 @@ class QwanKiDoClubProvisioningService
                 ->where('email', $adminEmail)
                 ->firstOrFail();
 
-            $location = Location::withoutGlobalScopes()
-                ->where('organization_id', $organization->id)
-                ->orderByRaw('CASE WHEN location_group_id IN (SELECT id FROM location_groups WHERE organization_id = ? AND name = ?) THEN 0 ELSE 1 END', [$organization->id, self::LOCATION_GROUP_NAME])
-                ->orderBy('id')
-                ->first();
-
-            $category = EventCategory::withoutGlobalScopes()
-                ->where('organization_id', $organization->id)
-                ->where('name', $data['category'])
-                ->first()
-                ?? EventCategory::query()->create([
-                    'organization_id' => $organization->id,
-                    'name' => $data['category'],
-                    'is_active' => true,
-                ]);
+            $location = $this->clubLocation($organization);
+            $category = $this->findOrCreateCategory($organization, $data['category']);
 
             return $this->createEvent([
                 'organization_id' => $organization->id,
@@ -449,6 +449,123 @@ class QwanKiDoClubProvisioningService
         }
 
         return $added;
+    }
+
+    /**
+     * Creates the missing club fees (see services()) and returns how many were added. A fee with
+     * the same name (even soft-deleted or edited by the club) is left untouched.
+     */
+    public function ensureServices(Organization $organization): int
+    {
+        $existing = Service::withoutGlobalScopes()->withTrashed()
+            ->where('organization_id', $organization->id)
+            ->pluck('name')
+            ->all();
+
+        $added = 0;
+        foreach (self::services() as $service) {
+            if (in_array($service['name'], $existing, true)) {
+                continue;
+            }
+
+            Service::query()->create([
+                'organization_id' => $organization->id,
+                'name' => $service['name'],
+                'description' => $service['description'],
+                'type' => 'membership',
+                'price' => $service['price'],
+                'currency' => 'RON',
+                'duration_days' => $service['duration_days'],
+                'expiration_rule' => 'duration',
+                'is_active' => true,
+            ]);
+            $added++;
+        }
+
+        return $added;
+    }
+
+    /**
+     * Creates the missing weekly trainings (see trainings()) of a provisioned club, with the CSV
+     * administrator as instructor, and returns how many were added. A training with the same
+     * title (even soft-deleted) is left untouched.
+     */
+    public function ensureTrainings(Organization $organization, string $adminEmail): int
+    {
+        return DB::transaction(function () use ($organization, $adminEmail): int {
+            $admin = User::withoutGlobalScopes()
+                ->where('organization_id', $organization->id)
+                ->where('email', $adminEmail)
+                ->firstOrFail();
+
+            return count($this->createMissingTrainings(
+                $organization,
+                $this->findOrCreateCategory($organization, self::CATEGORY_TRAININGS),
+                $this->clubLocation($organization),
+                $admin,
+            ));
+        });
+    }
+
+    /**
+     * @return array<int, Event>
+     */
+    private function createMissingTrainings(Organization $organization, EventCategory $category, ?Location $location, User $instructor): array
+    {
+        $existing = Event::withoutGlobalScopes()->withTrashed()
+            ->where('organization_id', $organization->id)
+            ->pluck('title')
+            ->all();
+        $today = Carbon::today();
+
+        $events = [];
+        foreach (self::trainings() as $training) {
+            if (in_array($training['title'], $existing, true)) {
+                continue;
+            }
+
+            $events[] = $this->createEvent([
+                'organization_id' => $organization->id,
+                'category_id' => $category->id,
+                'location_id' => $location?->id,
+                'instructor_id' => $instructor->id,
+                'title' => $training['title'],
+                'description' => $training['description'],
+                'start_time' => $training['start_time'],
+                'end_time' => $training['end_time'],
+                'recurrence_type' => 'weekly',
+                'recurrence_days' => $training['days'],
+                'start_date' => $today->toDateString(),
+                'end_date' => $today->copy()->addMonths(3)->toDateString(),
+                'status' => 'active',
+                'max_participants' => 30,
+            ]);
+        }
+
+        return $events;
+    }
+
+    /** The club branch in the "Qwan Ki Do" location group, otherwise its first location. */
+    private function clubLocation(Organization $organization): ?Location
+    {
+        return Location::withoutGlobalScopes()
+            ->where('organization_id', $organization->id)
+            ->orderByRaw('CASE WHEN location_group_id IN (SELECT id FROM location_groups WHERE organization_id = ? AND name = ?) THEN 0 ELSE 1 END', [$organization->id, self::LOCATION_GROUP_NAME])
+            ->orderBy('id')
+            ->first();
+    }
+
+    private function findOrCreateCategory(Organization $organization, string $name): EventCategory
+    {
+        return EventCategory::withoutGlobalScopes()
+            ->where('organization_id', $organization->id)
+            ->where('name', $name)
+            ->first()
+            ?? EventCategory::query()->create([
+                'organization_id' => $organization->id,
+                'name' => $name,
+                'is_active' => true,
+            ]);
     }
 
     private function createEvent(array $attributes): Event
