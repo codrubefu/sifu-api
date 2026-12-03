@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Events\Models\Event;
 use App\Events\Models\EventCategory;
+use App\Service\Models\Service;
+use App\Users\Mail\QwanKiDoClubWelcomeMail;
 use App\Users\Models\Grade;
 use App\Users\Models\Group;
 use App\Users\Models\Location;
@@ -14,6 +16,7 @@ use App\Users\Services\QwanKiDoClubProvisioningService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Mail;
 use Tests\TestCase;
 
 class QwanKiDoClubsCommandTest extends TestCase
@@ -108,13 +111,30 @@ class QwanKiDoClubsCommandTest extends TestCase
             EventCategory::withoutGlobalScopes()->where('organization_id', $organization->id)->pluck('name')->all(),
         );
         $events = Event::withoutGlobalScopes()->with('category')->where('organization_id', $organization->id)->get()->keyBy('title');
-        $this->assertSame('Antrenamente', $events['Antrenament']->category->name);
+        $this->assertEqualsCanonicalizing(['Antrenament copii', 'Antrenament adulți', 'Stagiu'], $events->keys()->all());
+        $kids = $events['Antrenament copii'];
+        $adults = $events['Antrenament adulți'];
+        $this->assertSame('Antrenamente', $kids->category->name);
+        $this->assertSame(['weekly', ['tuesday', 'thursday']], [$kids->recurrence_type, $kids->recurrence_days]);
+        $this->assertSame(['19:00', '20:00'], [substr((string) $kids->start_time, 0, 5), substr((string) $kids->end_time, 0, 5)]);
+        $this->assertSame('Antrenamente', $adults->category->name);
+        $this->assertSame(['weekly', ['monday', 'wednesday', 'friday']], [$adults->recurrence_type, $adults->recurrence_days]);
+        $this->assertSame(['19:00', '21:00'], [substr((string) $adults->start_time, 0, 5), substr((string) $adults->end_time, 0, 5)]);
+        $this->assertSame($user->id, $adults->instructor_id);
+        $this->assertTrue($kids->occurrences()->exists());
+        $this->assertTrue($adults->occurrences()->exists());
         $this->assertSame('Stagii', $events['Stagiu']->category->name);
-        $this->assertTrue($events['Antrenament']->occurrences()->exists());
         $this->assertSame(1, $events['Stagiu']->occurrences()->count());
+
+        $services = Service::withoutGlobalScopes()->where('organization_id', $organization->id)->get()->keyBy('name');
+        $this->assertEqualsCanonicalizing(['Taxa anuala QKD', 'Taxa lunara'], $services->keys()->all());
+        $this->assertSame(['170.00', 'RON', 365], [$services['Taxa anuala QKD']->price, $services['Taxa anuala QKD']->currency, $services['Taxa anuala QKD']->duration_days]);
+        $this->assertSame(['200.00', 'RON', 30], [$services['Taxa lunara']->price, $services['Taxa lunara']->currency, $services['Taxa lunara']->duration_days]);
 
         $this->assertSame(0, Artisan::call('qwankido:create-clubs', ['file' => $this->file]));
         $this->assertSame(2, Organization::query()->whereIn('slug', ['alpha', 'beta'])->count());
+        $this->assertSame(2, Service::withoutGlobalScopes()->where('organization_id', $organization->id)->count());
+        $this->assertSame(3, Event::withoutGlobalScopes()->where('organization_id', $organization->id)->count());
     }
 
     public function test_delete_removes_only_listed_organizations(): void
@@ -165,10 +185,58 @@ class QwanKiDoClubsCommandTest extends TestCase
         Grade::withoutGlobalScopes()->where('organization_id', $organization->id)->where('name', 'Centura neagră')->delete();
 
         $this->assertSame(0, Artisan::call('qwankido:create-clubs', ['file' => $this->file]));
-        $this->assertStringContainsString('4 missing grades added', Artisan::output());
+        $this->assertStringContainsString('missing added: 4 grades)', Artisan::output());
 
         $this->assertSame(17, Grade::withoutGlobalScopes()->where('organization_id', $organization->id)->whereNull('deleted_at')->count());
         $this->assertSame(1, Grade::withoutGlobalScopes()->where('organization_id', $organization->id)->whereNotNull('deleted_at')->count());
+    }
+
+    public function test_rerun_adds_missing_fees_and_trainings_to_existing_clubs(): void
+    {
+        Artisan::call('qwankido:create-clubs', ['file' => $this->file]);
+        $organization = Organization::query()->where('slug', 'alpha')->firstOrFail();
+        Service::withoutGlobalScopes()->where('organization_id', $organization->id)->where('name', 'Taxa lunara')->forceDelete();
+        Event::withoutGlobalScopes()->where('organization_id', $organization->id)->where('title', 'Antrenament adulți')->forceDelete();
+
+        $this->assertSame(0, Artisan::call('qwankido:create-clubs', ['file' => $this->file]));
+        $this->assertStringContainsString('missing added: 1 services, 1 trainings)', Artisan::output());
+
+        $this->assertSame(2, Service::withoutGlobalScopes()->where('organization_id', $organization->id)->count());
+        $adults = Event::withoutGlobalScopes()->where('organization_id', $organization->id)->where('title', 'Antrenament adulți')->sole();
+        $admin = User::withoutGlobalScopes()->where('organization_id', $organization->id)->where('email', 'alpha@example.test')->sole();
+        $this->assertSame($admin->id, $adults->instructor_id);
+        $this->assertTrue($adults->occurrences()->exists());
+    }
+
+    public function test_notify_sends_welcome_mail_to_each_provisioned_club_admin(): void
+    {
+        Artisan::call('qwankido:create-clubs', ['file' => $this->file]);
+        $this->writeCsv([
+            ['27/11/2026 10:00:00', 'Pop Ana', 'Club Alpha', 'ALPHA@example.test', 'alpha'],
+            ['27/11/2026 10:05:00', 'Ionescu Ion', 'Club Beta', 'beta@example.test', 'beta'],
+            ['27/11/2026 10:10:00', 'Rus Dan', 'Club Gamma', 'gamma@example.test', 'gamma'],
+        ]);
+        Mail::fake();
+
+        $this->assertSame(0, Artisan::call('qwankido:notify-clubs', ['file' => $this->file, '--dry-run' => true]));
+        $this->assertStringContainsString('2 e-mails would be sent', Artisan::output());
+        Mail::assertNothingQueued();
+
+        $this->assertSame(0, Artisan::call('qwankido:notify-clubs', ['file' => $this->file, '--force' => true]));
+        Mail::assertQueuedCount(2);
+        Mail::assertQueued(QwanKiDoClubWelcomeMail::class, function (QwanKiDoClubWelcomeMail $mail) {
+            $body = $mail->body();
+
+            return $mail->hasTo('alpha@example.test')
+                && $mail->link === 'https://alpha.sifu.ro/forgot-password?email=alpha%40example.test'
+                && str_contains($body, 'https://alpha.sifu.ro')
+                && str_contains($body, 'Antrenament copii: marți, joi, 19:00–20:00')
+                && str_contains($body, 'Antrenament adulți: luni, miercuri, vineri, 19:00–21:00')
+                && str_contains($body, 'Taxa anuala QKD: 170 RON')
+                && str_contains($body, 'Taxa lunara: 200 RON')
+                && ! str_contains($body, 'qwankido');
+        });
+        Mail::assertNotQueued(QwanKiDoClubWelcomeMail::class, fn (QwanKiDoClubWelcomeMail $mail) => $mail->hasTo('gamma@example.test'));
     }
 
     public function test_add_event_adds_a_one_time_seminar_to_every_club_once(): void
@@ -202,13 +270,13 @@ class QwanKiDoClubsCommandTest extends TestCase
         Artisan::call('qwankido:create-clubs', ['file' => $this->file]);
 
         $this->assertSame(0, Artisan::call('qwankido:add-event', [
-            'file' => $this->file, '--title' => 'Antrenament copii', '--category' => 'Copii',
+            'file' => $this->file, '--title' => 'Antrenament juniori', '--category' => 'Copii',
             '--recurrence' => 'weekly', '--days' => 'Monday, wednesday',
             '--date' => now()->toDateString(), '--until' => now()->addWeeks(4)->toDateString(),
             '--start' => '17:00', '--end' => '18:00',
         ]));
 
-        $event = Event::withoutGlobalScopes()->with('category')->where('title', 'Antrenament copii')->firstOrFail();
+        $event = Event::withoutGlobalScopes()->with('category')->where('title', 'Antrenament juniori')->firstOrFail();
         $this->assertSame('Copii', $event->category->name);
         $this->assertSame(['monday', 'wednesday'], $event->recurrence_days);
         $this->assertGreaterThanOrEqual(8, $event->occurrences()->count());
