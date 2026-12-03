@@ -8,6 +8,7 @@ use App\Payments\Http\Requests\StorePaymentRequest;
 use App\Payments\Http\Resources\PaymentResource;
 use App\Payments\Models\Payment;
 use App\Payments\Services\PaymentService;
+use App\Payments\Services\PaymentSnapshotService;
 use App\Payments\Services\ReceiptService;
 use App\Users\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
@@ -19,7 +20,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 class PaymentController extends Controller
 {
-    public function __construct(private readonly PaymentService $payments, private readonly ReceiptService $receipts)
+    public function __construct(private readonly PaymentService $payments, private readonly ReceiptService $receipts, private readonly PaymentSnapshotService $snapshots)
     {
     }
 
@@ -30,6 +31,7 @@ class PaymentController extends Controller
             ->where('organization_id', $request->user()->organization_id)
             ->latest('paid_at')
             ->paginate(Pagination::perPage($request, 15));
+        $this->snapshots->attachLinkTargets($payments->getCollection());
 
         return PaymentResource::collection($payments);
     }

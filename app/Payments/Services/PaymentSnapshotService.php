@@ -131,6 +131,35 @@ class PaymentSnapshotService
             ->each(fn (Payment $payment) => $this->refresh($payment));
     }
 
+    /**
+     * Resolves, with one query per payable type, the live service / event behind each payment
+     * so the UI can link to them. Sets `linked_service_id` / `linked_event_id` (null when the payable is gone).
+     *
+     * @param  iterable<Payment>  $payments
+     */
+    public function attachLinkTargets(iterable $payments): void
+    {
+        $payments = collect($payments);
+        $serviceUserIds = $payments->where('model_type', Payment::MODEL_TYPE_SERVICE_USER)->pluck('model_id')->filter()->unique()->values();
+        $eventUserIds = $payments->where('model_type', Payment::MODEL_TYPE_EVENT_OCCURRENCE_USER)->pluck('model_id')->filter()->unique()->values();
+
+        $services = $serviceUserIds->isEmpty() ? collect() : DB::table('service_user')
+            ->whereIn('id', $serviceUserIds)
+            ->pluck('service_id', 'id');
+
+        $events = $eventUserIds->isEmpty() ? collect() : DB::table('event_occurrence_user')
+            ->join('event_occurrences', 'event_occurrences.id', '=', 'event_occurrence_user.event_occurrence_id')
+            ->whereIn('event_occurrence_user.id', $eventUserIds)
+            ->pluck('event_occurrences.event_id', 'event_occurrence_user.id');
+
+        foreach ($payments as $payment) {
+            $serviceId = $payment->model_type === Payment::MODEL_TYPE_SERVICE_USER ? $services->get($payment->model_id) : null;
+            $eventId = $payment->model_type === Payment::MODEL_TYPE_EVENT_OCCURRENCE_USER ? $events->get($payment->model_id) : null;
+            $payment->setAttribute('linked_service_id', $serviceId !== null ? (int) $serviceId : null);
+            $payment->setAttribute('linked_event_id', $eventId !== null ? (int) $eventId : null);
+        }
+    }
+
     private function clientAttributes(object $row): array
     {
         // Users anonymized by the former erasure flow carry no real identity worth copying.

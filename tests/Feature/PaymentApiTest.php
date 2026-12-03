@@ -33,6 +33,38 @@ class PaymentApiTest extends TestCase
             ->assertJsonPath('data.0.admin.id', $admin->id);
     }
 
+    public function test_payment_list_exposes_linked_service_and_event_ids(): void
+    {
+        [$admin, $token] = $this->authenticatedUserWithRights(['payments.view']);
+        $serviceUserId = $this->serviceAssignment($admin);
+        $eventUserId = $this->eventAssignment($admin);
+        $serviceId = (int) DB::table('service_user')->where('id', $serviceUserId)->value('service_id');
+        $eventId = (int) DB::table('event_occurrence_user')
+            ->join('event_occurrences', 'event_occurrences.id', '=', 'event_occurrence_user.event_occurrence_id')
+            ->where('event_occurrence_user.id', $eventUserId)
+            ->value('event_occurrences.event_id');
+
+        Payment::query()->create($this->paymentData([
+            'model_id' => $serviceUserId, 'organization_id' => $admin->organization_id, 'paid_at' => '2026-06-02 10:00:00',
+        ]));
+        Payment::query()->create($this->paymentData([
+            'model_type' => Payment::MODEL_TYPE_EVENT_OCCURRENCE_USER, 'model_id' => $eventUserId,
+            'organization_id' => $admin->organization_id, 'paid_at' => '2026-06-01 10:00:00',
+        ]));
+        Payment::query()->create($this->paymentData([
+            'model_id' => 999999, 'organization_id' => $admin->organization_id, 'paid_at' => '2026-05-01 10:00:00',
+        ]));
+
+        $this->withHeader('Authorization', "Bearer {$token}")
+            ->getJson('/api/payments')
+            ->assertOk()
+            ->assertJsonPath('data.0.service_id', $serviceId)
+            ->assertJsonPath('data.0.event_id', null)
+            ->assertJsonPath('data.1.event_id', $eventId)
+            ->assertJsonPath('data.1.service_id', null)
+            ->assertJsonPath('data.2.service_id', null);
+    }
+
     public function test_user_with_create_right_can_create_payment_for_authenticated_admin(): void
     {
         [$admin, $token] = $this->authenticatedUserWithRights(['payments.create']);
