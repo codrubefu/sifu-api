@@ -35,7 +35,7 @@ to find adjacent cases. Do not load every test in a row by default.
 | Custom fields / `CustomFields` | `routes/custom-fields.php` | `CustomFieldDefinitionService`, `CustomFieldValueService`, `HasCustomFieldValues`; definition cache invalidation | `CustomFieldApiTest` |
 | Reports / `Reporting` | `routes/reporting.php` | Named report services, `SegmentService`, `GenerateReportExport`; `docs/reporting/member-lifecycle.md` | `FinancialReportingTest`, `AttendanceReportingTest`, `EventParticipationReportingTest` |
 | Dashboard / `Dashboard` | `routes/dashboard.php` | `DashboardService` | `DashboardTest` |
-| Demo reset / organization operations | `app/Console/Commands` | `DemoOrganizationResetService`, `database/seeders/DemoOrganizationSeeder.php` | `DemoOrganizationResetTest`, `DeleteOrganisationCommandTest`, `CreateOrganizationAdminCommandTest` |
+| Demo reset / organization operations | `app/Console/Commands` | `DemoOrganizationResetService`, `database/seeders/DemoOrganizationSeeder.php` | `DemoOrganizationResetTest`, `DeleteOrganisationCommandTest`, `CreateOrganizationAdminCommandTest`, `QwanKiDoClubsCommandTest` (`QwanKiDoClubProvisioningService`) |
 
 ## External APIs, webhooks, and documents
 
