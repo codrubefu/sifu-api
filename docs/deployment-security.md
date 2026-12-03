@@ -14,6 +14,10 @@ These controls are mandatory for every production deployment:
 
 After changing a password or suspending a user, all bearer sessions are revoked automatically. During a security incident, the response workflow must call `BearerTokenService::revokeAll($user)`, rotate affected secrets and preserve sanitized authentication logs. For suspected cross-tenant access, `php artisan security:cross-tenant-writes` lists audited writes whose actor belongs to another organization than the record (SEC-001 incident review).
 
+## Database backups
+
+Schedule `deploy/db-backup.sh` (mysqldump → zip → Google Drive via rclone, with local and remote retention). Setup, cron line and restore: [db-backup.md](db-backup.md).
+
 ## Queue and scheduler
 
 Account mail (forgot password, account created), campaigns, exports and notifications are queued (`QUEUE_CONNECTION=database`) and are only sent while a worker processes the `jobs` table. Every deployment needs the scheduler cron:
