@@ -597,6 +597,7 @@ Functional behavior:
   - service assignment: `service_user`
   - event occurrence participant: `event_occurrence_user`
 - Payment creation verifies the payable record belongs to the authenticated organization.
+- `GET /api/payments` also returns `service_id` (from `service_user`) and `event_id` (from `event_occurrence_user` → `event_occurrences`) so the UI can link to the paid item; both are resolved in batch by `PaymentSnapshotService::attachLinkTargets()` and are `null` when the payable no longer exists or on other payment endpoints.
 - Cash payments are immediately confirmed.
 - Non-cash payments start as initiated and are updated by callback.
 - Confirmed service payments are delegated to `ServiceLifecycleService::activate()`; the payment service does not update `service_user` directly.

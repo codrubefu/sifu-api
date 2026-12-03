@@ -32,6 +32,8 @@ class PaymentResource extends JsonResource
             'model_type' => $this->model_type,
             'model_id' => $this->model_id,
             'payable_description' => $this->payable_description,
+            'service_id' => $this->resource->getAttribute('linked_service_id'),
+            'event_id' => $this->resource->getAttribute('linked_event_id'),
             'amount' => $this->amount,
             'paid_at' => $this->paid_at,
             'confirmed_at' => $this->confirmed_at,
