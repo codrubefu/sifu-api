@@ -16,7 +16,7 @@ After changing a password or suspending a user, all bearer sessions are revoked 
 
 ## Database backups
 
-Schedule `deploy/db-backup.sh` (mysqldump → zip → Google Drive via rclone, with local and remote retention). Setup, cron line and restore: [db-backup.md](db-backup.md).
+Schedule `deploy/db-backup.sh` (mysqldump → zip in `storage/backups`, 30-day retention plus monthly snapshots from the 1st). Setup, cron line and restore: [db-backup.md](db-backup.md).
 
 ## Queue and scheduler
 
